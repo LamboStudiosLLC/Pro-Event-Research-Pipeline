@@ -42,26 +42,39 @@
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
   @media(max-width:860px){.grid2{grid-template-columns:1fr}}
 
-  .bars{display:flex;flex-direction:column;gap:7px;margin-top:4px}
+  /* gap:0 so collapsed drill panels contribute no height; rows carry their own spacing */
+  .bars{display:flex;flex-direction:column;gap:0;margin-top:4px}
   .row{display:grid;grid-template-columns:minmax(140px,190px) 1fr auto;gap:12px;align-items:center;
-       cursor:pointer;padding:3px 6px;margin:0 -6px;border-radius:7px}
+       cursor:pointer;padding:3px 6px;margin:0 -6px 7px;border-radius:7px;
+       transition:background .15s ease}
   .row:hover{background:var(--panel2)}
-  .row.on{background:var(--panel2)}
+  .row.on{background:var(--panel2);margin-bottom:2px}
   .row .nm{font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .row .nm i{font-style:normal;color:var(--tx3);font-size:10.5px;display:block;
              white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .track{height:16px;background:var(--panel2);border-radius:4px;overflow:hidden;display:flex}
   .seg{height:100%}
   .s1{background:var(--acc)} .s2{background:#8b5cf6} .s3{background:#14b8a6}
-  .row .sc{font-variant-numeric:tabular-nums;font-size:12.5px;font-weight:600;min-width:38px;text-align:right}
+  .row .sc{font-variant-numeric:tabular-nums;font-size:12.5px;font-weight:600;min-width:52px;
+           text-align:right;display:flex;align-items:center;justify-content:flex-end;gap:5px}
+  .car{color:var(--tx3);font-size:9px;transition:transform .28s ease;display:inline-block}
+  .row.on .car{transform:rotate(180deg);color:var(--acc)}
 
   .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:12px;font-size:11.5px;color:var(--tx2)}
   .legend span{display:flex;align-items:center;gap:5px}
   .dot{width:9px;height:9px;border-radius:2px;display:inline-block}
 
-  .drill{margin-top:12px;border-top:1px solid var(--line);padding-top:12px;display:none}
-  .drill.on{display:block}
-  .drill h3{font-size:12px;margin:0 0 8px;color:var(--tx2);text-transform:uppercase;letter-spacing:.05em}
+  /* inline accordion panel: sits directly beneath its own row */
+  .drill{max-height:0;opacity:0;overflow:hidden;margin:0;
+         transition:max-height .3s ease, opacity .2s ease, margin .3s ease}
+  .drill.on{max-height:600px;opacity:1;margin:0 0 10px}
+  .dbox{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--acc);
+        border-radius:8px;padding:12px 14px;overflow-x:auto}
+  .drill h3{font-size:11px;margin:0 0 8px;color:var(--tx2);text-transform:uppercase;letter-spacing:.05em}
+  .drill h3 span{color:var(--tx3);text-transform:none;letter-spacing:0;font-weight:400}
+  .drill table{background:transparent}
+  .drill th{border-bottom-color:var(--line)}
+  .drill tbody tr:last-child td{border-bottom:none}
   table{width:100%;border-collapse:collapse;font-size:12.5px}
   th{text-align:left;font-weight:600;color:var(--tx2);font-size:11px;text-transform:uppercase;
      letter-spacing:.04em;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -178,7 +191,7 @@ function render(){
     <div class="hd">
       <h2>Sales priority by category</h2>
       <p class="hint">Percentile-ranked blend of how many big shows exist (40%), median floor size as a budget
-      proxy (35%), and median attendance (25%). Click any row for the biggest shows in it.</p>
+      proxy (35%), and median attendance (25%). Click any row to expand its biggest shows.</p>
     </div>
     <div class="bars" id="prio"></div>
     <div class="legend">
@@ -186,7 +199,6 @@ function render(){
       <span><i class="dot s2"></i>Budget capacity</span>
       <span><i class="dot s3"></i>Audience size</span>
     </div>
-    <div class="drill" id="drill"></div>
   </div>
 
   <div class="grid2">
@@ -262,39 +274,68 @@ function render(){
   charts();
 }
 
-/* ---------- priority bars ---------- */
+/* ---------- priority bars + inline accordion ---------- */
 function buildPriority(){
   const rows = D.categories.filter(c=>c.shows>0).slice(0,18);
-  $('#prio').innerHTML = rows.map((c,i)=>{
+  const prio = $('#prio');
+
+  // Each category renders as a row immediately followed by its own collapsed
+  // panel, so the drill-down opens directly beneath the row that was clicked.
+  prio.innerHTML = rows.map((c,i)=>{
     const p=c.score_parts, tot=p.volume+p.budget+p.audience||1;
     const w=x=>(x/tot*100).toFixed(1);
-    return `<div class="row" data-i="${i}">
+    return `<div class="row" data-i="${i}" role="button" tabindex="0"
+                 aria-expanded="false" aria-controls="drill-${i}">
       <div class="nm">${esc(c.category)}<i>${esc(c.group)}</i></div>
       <div class="track" style="width:${Math.max(12,c.score)}%">
         <div class="seg s1" style="width:${w(p.volume)}%"></div>
         <div class="seg s2" style="width:${w(p.budget)}%"></div>
         <div class="seg s3" style="width:${w(p.audience)}%"></div>
       </div>
-      <div class="sc">${c.score}</div></div>`;
+      <div class="sc">${c.score}<span class="car">▼</span></div>
+    </div>
+    <div class="drill" id="drill-${i}" data-p="${i}"></div>`;
   }).join('');
 
-  $('#prio').addEventListener('click', e=>{
-    const r = e.target.closest('.row'); if(!r) return;
-    const wasOn = r.classList.contains('on');
-    [...document.querySelectorAll('#prio .row')].forEach(x=>x.classList.remove('on'));
-    const d = $('#drill');
-    if(wasOn){ d.classList.remove('on'); return; }
-    r.classList.add('on');
-    const c = rows[+r.dataset.i];
-    d.innerHTML = `<h3>${esc(c.category)} — largest shows</h3>
+  function panelHTML(c){
+    const n = c.top_shows.length;
+    return `<div class="dbox">
+      <h3>Largest shows <span>— ${n} of ${c.shows} in ${esc(c.category)}</span></h3>
       <table><thead><tr><th>Show</th><th>Organizer</th><th>When &amp; where</th>
       <th class="n">NSF</th><th class="n">Exhibitors</th><th class="n">Attendees</th></tr></thead>
       <tbody>${c.top_shows.map(s=>`<tr>
         <td><b>${esc(s.show)}</b></td><td class="mut">${esc(s.organizer)}</td>
         <td class="mut">${esc(s.date)}<br>${esc(s.city)}, ${esc(s.state)}</td>
         <td class="n">${fmt(s.nsf)}</td><td class="n">${fmt(s.exhibitors)}</td>
-        <td class="n">${fmt(s.attendees)}</td></tr>`).join('')}</tbody></table>`;
-    d.classList.add('on');
+        <td class="n">${fmt(s.attendees)}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function toggle(r){
+    const i = +r.dataset.i;
+    const panel = prio.querySelector('.drill[data-p="'+i+'"]');
+    const wasOpen = r.classList.contains('on');
+
+    // accordion: only one open at a time
+    prio.querySelectorAll('.row.on').forEach(x=>{
+      x.classList.remove('on'); x.setAttribute('aria-expanded','false');
+    });
+    prio.querySelectorAll('.drill.on').forEach(x=>x.classList.remove('on'));
+    if (wasOpen) return;                    // clicking the open row closes it
+
+    if (!panel.innerHTML) panel.innerHTML = panelHTML(rows[i]);  // build once, then reuse
+    r.classList.add('on');
+    r.setAttribute('aria-expanded','true');
+    panel.classList.add('on');
+  }
+
+  prio.addEventListener('click', e=>{
+    const r = e.target.closest('.row');
+    if (r) toggle(r);
+  });
+  prio.addEventListener('keydown', e=>{
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const r = e.target.closest('.row');
+    if (r) { e.preventDefault(); toggle(r); }
   });
 }
 
