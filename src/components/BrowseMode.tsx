@@ -31,6 +31,7 @@ import {
   ShieldAlert,
   AlertTriangle,
   ChevronDown,
+  BarChart3,
 } from 'lucide-react';
 import { Mode, ClaimedLead } from '@/src/types';
 import { isLeadMatch, normalizeDomain, normalizeName, isClaimExpired } from '@/src/lib/leadMatching';
@@ -1471,11 +1472,21 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
             <h1 className="text-lg font-bold text-white leading-tight">Criteria Database Search</h1>
             <p className="text-xs text-slate-400">Discover and push target entities to the official Research Cue.</p>
           </div>
-          {results.length > 0 && (
-            <div className="text-[10px] font-mono text-primary font-bold bg-primary/10 border border-primary/15 rounded-md px-2.5 py-1 select-none">
-              SHOWING LISTINGS {results.length} ITEM(S) | PAGE {page}
-            </div>
-          )}
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMode('metrics')}
+              className="flex items-center gap-2 bg-gradient-to-r from-orange-500 to-amber-600 text-white font-bold py-1.5 px-3.5 rounded-lg text-xs transition-all hover:from-orange-600 hover:to-amber-700 active:scale-95 shadow-md shadow-orange-500/10 hover:shadow-orange-500/20 border border-orange-400/20 cursor-pointer"
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              Event Metrics Research
+            </button>
+            {results.length > 0 && (
+              <div className="text-[10px] font-mono text-primary font-bold bg-primary/10 border border-primary/15 rounded-md px-2.5 py-1 select-none">
+                SHOWING LISTINGS {results.length} ITEM(S) | PAGE {page}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Simulation Sandbox Status Indicator */}

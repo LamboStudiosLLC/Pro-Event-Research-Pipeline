@@ -109,6 +109,19 @@ const AppContent = () => {
           )}>
             <LeaderboardMode />
           </div>
+
+          <div className={cn(
+            "flex-1 overflow-auto custom-scrollbar flex flex-col transition-all duration-300 absolute inset-6",
+            mode === 'metrics' ? "opacity-100 scale-100 z-10 pointer-events-auto" : "opacity-0 scale-95 z-0 pointer-events-none"
+          )}>
+            <div className="flex-1 bg-zinc-950/40 border border-white/5 rounded-2xl overflow-hidden flex flex-col h-full relative">
+              <iframe
+                src="/metrics/event-metrics.html"
+                title="Event Market Intelligence"
+                className="w-full h-full border-none"
+              />
+            </div>
+          </div>
         </div>
       </main>
     </div>
