@@ -328,15 +328,6 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
     }
   }, [isComposerOpen]);
 
-  const defaultCc = "chris@druid-events.com";
-  const ccEmailsList = [defaultCc];
-  selectedCcEmails.forEach(email => {
-    if (email && email.toLowerCase() !== defaultCc.toLowerCase() && email.toLowerCase() !== (selectedComposeContact?.email || "").toLowerCase()) {
-      ccEmailsList.push(email);
-    }
-  });
-  const finalCcList = ccEmailsList.filter(email => email.toLowerCase() !== (selectedComposeContact?.email || "").toLowerCase());
-  const ccEmailDisplay = finalCcList.join(", ");
 
   const handleConfirmSaveTemplate = async () => {
     if (!newTemplateName.trim()) {
@@ -371,6 +362,16 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
   const [isMailClientSelectorOpen, setIsMailClientSelectorOpen] = useState(false);
   const [preferredMailClient, setPreferredMailClient] = useState<string | null>(() => localStorage.getItem("preferred_mail_client"));
   const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(null);
+
+  const defaultCc = "chris@druid-events.com";
+  const ccEmailsList = [defaultCc];
+  selectedCcEmails.forEach(email => {
+    if (email && email.toLowerCase() !== defaultCc.toLowerCase() && email.toLowerCase() !== (selectedComposeContact?.email || "").toLowerCase()) {
+      ccEmailsList.push(email);
+    }
+  });
+  const finalCcList = ccEmailsList.filter(email => email.toLowerCase() !== (selectedComposeContact?.email || "").toLowerCase());
+  const ccEmailDisplay = finalCcList.join(", ");
 
   const extractMonth = (dateStr: string): string => {
     if (!dateStr) return "upcoming month";
