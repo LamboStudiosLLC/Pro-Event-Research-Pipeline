@@ -320,6 +320,23 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
   const [isTemplateMenuOpen, setIsTemplateMenuOpen] = useState(false);
   const [isSavingTemplateMode, setIsSavingTemplateMode] = useState(false);
   const [newTemplateName, setNewTemplateName] = useState("");
+  const [selectedCcEmails, setSelectedCcEmails] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!isComposerOpen) {
+      setSelectedCcEmails([]);
+    }
+  }, [isComposerOpen]);
+
+  const defaultCc = "chris@druid-events.com";
+  const ccEmailsList = [defaultCc];
+  selectedCcEmails.forEach(email => {
+    if (email && email.toLowerCase() !== defaultCc.toLowerCase() && email.toLowerCase() !== (selectedComposeContact?.email || "").toLowerCase()) {
+      ccEmailsList.push(email);
+    }
+  });
+  const finalCcList = ccEmailsList.filter(email => email.toLowerCase() !== (selectedComposeContact?.email || "").toLowerCase());
+  const ccEmailDisplay = finalCcList.join(", ");
 
   const handleConfirmSaveTemplate = async () => {
     if (!newTemplateName.trim()) {
@@ -513,6 +530,15 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
     const toEmail = selectedComposeContact?.email || "";
     const subject = emailSubject || `Outreach - ${event.eventName}`;
     
+    const ccEmailsList = [defaultCc];
+    selectedCcEmails.forEach(email => {
+      if (email && email.toLowerCase() !== defaultCc.toLowerCase() && email.toLowerCase() !== toEmail.toLowerCase()) {
+        ccEmailsList.push(email);
+      }
+    });
+    const finalCcList = ccEmailsList.filter(email => email.toLowerCase() !== toEmail.toLowerCase());
+    const ccEmail = finalCcList.join(",");
+
     // Remember preference if checkbox checked
     const checkbox = document.getElementById(`remember_email_choice_${event.eventId}`) as HTMLInputElement;
     if (checkbox?.checked) {
@@ -522,13 +548,13 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
     
     let url = "";
     if (clientKey === "gmail") {
-      url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(toEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
+      url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(toEmail)}&cc=${encodeURIComponent(ccEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
     } else if (clientKey === "outlook") {
-      url = `https://outlook.live.com/owa/?path=/mail/action/compose&to=${encodeURIComponent(toEmail)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
+      url = `https://outlook.live.com/owa/?path=/mail/action/compose&to=${encodeURIComponent(toEmail)}&cc=${encodeURIComponent(ccEmail)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
     } else if (clientKey === "yahoo") {
-      url = `https://compose.mail.yahoo.com/?to=${encodeURIComponent(toEmail)}&subj=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
+      url = `https://compose.mail.yahoo.com/?to=${encodeURIComponent(toEmail)}&cc=${encodeURIComponent(ccEmail)}&subj=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
     } else {
-      url = `mailto:${encodeURIComponent(toEmail)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
+      url = `mailto:${encodeURIComponent(toEmail)}?cc=${encodeURIComponent(ccEmail)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
     }
 
     if (clientKey === "default") {
@@ -1046,6 +1072,17 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                   {/* Divider line */}
                   <div className="hidden sm:block h-3.5 w-px bg-white/10" />
 
+                  {/* Cc: Display */}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[9px] font-mono uppercase tracking-wider font-bold text-slate-500">Cc:</span>
+                    <span className="text-white/80 font-semibold font-mono text-[9.5px] truncate max-w-[200px]" title={ccEmailDisplay || "No CC"}>
+                      {ccEmailDisplay || "None"}
+                    </span>
+                  </div>
+
+                  {/* Divider line */}
+                  <div className="hidden sm:block h-3.5 w-px bg-white/10" />
+
                   {/* Template Dropdown */}
                   <div className="flex items-center gap-1.5 relative">
                     <span className="text-[9px] font-mono uppercase tracking-wider font-bold text-slate-500">Template:</span>
@@ -1245,11 +1282,40 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                     <button
                       type="button"
                       onClick={async () => {
+                        // Generate timestamped note
+                        const nowStr = new Date().toLocaleString("en-US", {
+                          year: "numeric",
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          second: "2-digit",
+                        });
+
+                        const recipientText = selectedComposeContact
+                          ? `${selectedComposeContact.name} (${selectedComposeContact.email || "no email"})`
+                          : "unknown recipient";
+
+                        const ccListText = finalCcList.length > 0
+                          ? ` (Cc: ${finalCcList.join(", ")})`
+                          : "";
+
+                        const noteText = `Email outreach sent to ${recipientText}${ccListText}`;
+
+                        const newNote = {
+                          id: Math.random().toString(36).substring(2, 11),
+                          text: noteText,
+                          createdAt: nowStr,
+                        };
+
+                        const updatedNotes = [newNote, ...notesList];
+
                         setIsComposerOpen(false);
+                        await updateActionNotes(event.eventId, updatedNotes, noteText);
                         await updateStatus(event.eventId, "Contacted");
                       }}
                       className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-red-650 hover:bg-red-500 text-white font-bold rounded-lg text-[9px] cursor-pointer transition-all shadow-md shrink-0"
-                      title="Mark email as sent and change status to Contacted"
+                      title="Mark email as sent, log a note, and change status to Contacted"
                     >
                       <span>Mark as Sent</span>
                     </button>
@@ -1499,75 +1565,105 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                   <div className="text-[9px] text-slate-500 italic py-4 text-center font-mono flex-1">No contacts yet.</div>
                 ) : (
                   <div className="space-y-2 overflow-y-auto custom-scrollbar pr-0.5 flex-1 mt-2 max-h-[380px]">
-                    {(event.contacts || []).map((contact, cIdx) => (
-                      <div key={cIdx} className="p-2.5 rounded bg-white/[0.015] border border-white/5 text-[10px] transition-all group/contact relative">
-                        {editingContactIdx === cIdx ? (
-                          <div className="space-y-1.5">
-                            {[
-                              { placeholder: 'Name *', value: editContactName, set: setEditContactName },
-                              { placeholder: 'Role / Title', value: editContactRole, set: setEditContactRole },
-                              { placeholder: 'Email', value: editContactEmail, set: setEditContactEmail },
-                              { placeholder: 'Phone', value: editContactPhone, set: setEditContactPhone },
-                              { placeholder: 'LinkedIn URL', value: editContactSocial, set: setEditContactSocial },
-                            ].map(({ placeholder, value, set }) => (
-                              <input
-                                key={placeholder}
-                                type="text"
-                                placeholder={placeholder}
-                                value={value}
-                                onChange={e => set(e.target.value)}
-                                className="w-full bg-black/40 border border-white/10 rounded px-2 py-1 text-[9.5px] text-white placeholder-slate-600 focus:outline-none focus:border-primary/40 font-sans"
-                              />
-                            ))}
-                            <div className="flex gap-1.5 pt-0.5">
-                              <button type="button" onClick={saveContactEdit} className="flex-1 py-1 bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary text-[8.5px] font-bold rounded cursor-pointer transition-all">Save</button>
-                              <button type="button" onClick={() => setEditingContactIdx(null)} className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 text-[8.5px] rounded cursor-pointer transition-all">Cancel</button>
+                    {(event.contacts || []).map((contact, cIdx) => {
+                      const isCcSelected = contact.email && selectedCcEmails.includes(contact.email) && selectedComposeContact?.email !== contact.email;
+                      return (
+                        <div
+                          key={cIdx}
+                          className={cn(
+                            "p-2.5 rounded text-[10px] transition-all group/contact relative border",
+                            isCcSelected
+                              ? "bg-teal-500/10 border-teal-500/30"
+                              : "bg-white/[0.015] border-white/5"
+                          )}
+                        >
+                          {editingContactIdx === cIdx ? (
+                            <div className="space-y-1.5">
+                              {[
+                                { placeholder: 'Name *', value: editContactName, set: setEditContactName },
+                                { placeholder: 'Role / Title', value: editContactRole, set: setEditContactRole },
+                                { placeholder: 'Email', value: editContactEmail, set: setEditContactEmail },
+                                { placeholder: 'Phone', value: editContactPhone, set: setEditContactPhone },
+                                { placeholder: 'LinkedIn URL', value: editContactSocial, set: setEditContactSocial },
+                              ].map(({ placeholder, value, set }) => (
+                                <input
+                                  key={placeholder}
+                                  type="text"
+                                  placeholder={placeholder}
+                                  value={value}
+                                  onChange={e => set(e.target.value)}
+                                  className="w-full bg-black/40 border border-white/10 rounded px-2 py-1 text-[9.5px] text-white placeholder-slate-600 focus:outline-none focus:border-primary/40 font-sans"
+                                />
+                              ))}
+                              <div className="flex gap-1.5 pt-0.5">
+                                <button type="button" onClick={saveContactEdit} className="flex-1 py-1 bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary text-[8.5px] font-bold rounded cursor-pointer transition-all">Save</button>
+                                <button type="button" onClick={() => setEditingContactIdx(null)} className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 text-[8.5px] rounded cursor-pointer transition-all">Cancel</button>
+                              </div>
                             </div>
-                          </div>
-                        ) : (
-                          <>
-                            <div className="flex items-start justify-between gap-1">
-                              <div className="flex flex-col gap-0.5 min-w-0">
-                                <span className="font-semibold text-slate-200 text-[10.5px] truncate">{contact.name}</span>
-                                {contact.role && (
-                                  <span className="text-[7px] uppercase tracking-widest text-primary font-bold px-1.5 py-0.5 bg-primary/10 rounded border border-primary/10 self-start font-mono">{contact.role}</span>
+                          ) : (
+                            <>
+                              <div className="flex items-start justify-between gap-1">
+                                <div className="flex items-start gap-2 min-w-0">
+                                  {isComposerOpen && contact.email && (
+                                    <input
+                                      type="checkbox"
+                                      disabled={selectedComposeContact?.email === contact.email}
+                                      checked={!!isCcSelected}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          setSelectedCcEmails([...selectedCcEmails, contact.email]);
+                                        } else {
+                                          setSelectedCcEmails(selectedCcEmails.filter(email => email !== contact.email));
+                                        }
+                                      }}
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="mt-0.5 h-3.5 w-3.5 rounded border-white/20 bg-black/40 text-teal-500 focus:ring-teal-500/40 focus:ring-offset-0 focus:outline-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed shrink-0"
+                                      title={selectedComposeContact?.email === contact.email ? "Primary recipient (To:) cannot be CC'd" : "CC this contact"}
+                                    />
+                                  )}
+                                  <div className="flex flex-col gap-0.5 min-w-0">
+                                    <span className="font-semibold text-slate-200 text-[10.5px] truncate">{contact.name}</span>
+                                    {contact.role && (
+                                      <span className="text-[7px] uppercase tracking-widest text-primary font-bold px-1.5 py-0.5 bg-primary/10 rounded border border-primary/10 self-start font-mono mt-0.5">{contact.role}</span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex gap-1 opacity-0 group-hover/contact:opacity-100 transition-all shrink-0">
+                                  <button type="button" onClick={() => startEditingContact(cIdx)} className="p-0.5 hover:bg-white/10 text-slate-500 hover:text-white rounded transition-all cursor-pointer" title="Edit contact">
+                                    <Edit3 className="h-2.5 w-2.5" />
+                                  </button>
+                                  <button type="button" onClick={() => handleDeleteContact(cIdx)} className="p-0.5 hover:bg-red-500/10 text-slate-500 hover:text-red-400 rounded transition-all cursor-pointer" title="Remove contact">
+                                    <Trash2 className="h-2.5 w-2.5" />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="space-y-1 text-[9px] text-slate-400 font-mono mt-1.5">
+                                {contact.email && (
+                                  <div className="flex items-center gap-1.5 truncate">
+                                    <Mail className="h-2.5 w-2.5 text-slate-600 shrink-0" />
+                                    <span className="text-slate-300">{contact.email}</span>
+                                  </div>
+                                )}
+                                {contact.phone && (
+                                  <div className="flex items-center gap-1.5 truncate">
+                                    <Phone className="h-2.5 w-2.5 text-slate-600 shrink-0" />
+                                    <span>{contact.phone}</span>
+                                  </div>
+                                )}
+                                {contact.social && (
+                                  <a href={contact.social.startsWith("http") ? contact.social : `https://${contact.social}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-[#0A66C2] hover:text-[#0A66C2]/80 transition-colors">
+                                    <svg className="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                                      <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 0 1-2.063-2.065 2.064 2.064 0 1 1 2.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
+                                    </svg>
+                                    <span className="text-[9px] font-mono">LinkedIn</span>
+                                  </a>
                                 )}
                               </div>
-                              <div className="flex gap-1 opacity-0 group-hover/contact:opacity-100 transition-all shrink-0">
-                                <button type="button" onClick={() => startEditingContact(cIdx)} className="p-0.5 hover:bg-white/10 text-slate-500 hover:text-white rounded transition-all cursor-pointer" title="Edit contact">
-                                  <Edit3 className="h-2.5 w-2.5" />
-                                </button>
-                                <button type="button" onClick={() => handleDeleteContact(cIdx)} className="p-0.5 hover:bg-red-500/10 text-slate-500 hover:text-red-400 rounded transition-all cursor-pointer" title="Remove contact">
-                                  <Trash2 className="h-2.5 w-2.5" />
-                                </button>
-                              </div>
-                            </div>
-                            <div className="space-y-1 text-[9px] text-slate-400 font-mono mt-1.5">
-                              {contact.email && (
-                                <div className="flex items-center gap-1.5 truncate">
-                                  <Mail className="h-2.5 w-2.5 text-slate-600 shrink-0" />
-                                  <span className="text-slate-300">{contact.email}</span>
-                                </div>
-                              )}
-                              {contact.phone && (
-                                <div className="flex items-center gap-1.5 truncate">
-                                  <Phone className="h-2.5 w-2.5 text-slate-600 shrink-0" />
-                                  <span>{contact.phone}</span>
-                                </div>
-                              )}
-                              {contact.social && (
-                                <a href={contact.social.startsWith("http") ? contact.social : `https://${contact.social}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-[#0A66C2] hover:text-[#0A66C2]/80 transition-colors">
-                                  <svg className="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="currentColor">
-                                    <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 0 1-2.063-2.065 2.064 2.064 0 1 1 2.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
-                                  </svg>
-                                  <span className="text-[9px] font-mono">LinkedIn</span>
-                                </a>
-                              )}
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    ))}
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
