@@ -45,6 +45,11 @@ interface BrowseResult {
   eventName: string;
   website: string;
   servicesOffered: string;
+  sectorCategory?: string;
+  estimatedAttendance?: string;
+  category?: string;
+  attendance?: string;
+  eventSize?: string;
   isSandbox?: boolean;
 }
 
@@ -245,6 +250,10 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
   const [searchTriggered, setSearchTriggered] = useState(false);
   const [simulationMode, setSimulationMode] = useState<boolean>(() => localStorage.getItem('research_sim_mode') === 'true');
   const [claimedLeads, setClaimedLeads] = useState<ClaimedLead[]>([]);
+  const [hideClaimedLeads, setHideClaimedLeads] = useState<boolean>(() => {
+    const stored = localStorage.getItem('hide_claimed_leads');
+    return stored !== null ? stored === 'true' : true;
+  });
 
   const [browseSubTab, setBrowseSubTab] = useState<'discover' | 'manual' | 'import'>('discover');
   const [manualName, setManualName] = useState('');
@@ -315,35 +324,36 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
           const svcLabel = servicesOffered ? ` supporting ${servicesOffered}` : "";
           const locLabel = location ? ` in ${location}` : "";
           mockResults = [
-            { eventName: "Elite Expo Designs", website: "https://www.freeman.com", servicesOffered: `Premier event vendor${catLabel}${svcLabel}${locLabel}. Specialized in custom structural booths, high-end projection scaling, and regional compliance.` },
-            { eventName: "Apex Production Group", website: "https://www.ges.com", servicesOffered: `Full-service event agency${locLabel} specializing in industrial tradeshows, interactive digital overlays, and premium staging.` },
-            { eventName: "Vanguard Event Logistics", website: "https://www.hargroveinc.com", servicesOffered: `Global transport, modular structures, and fast-track custom fabrication layouts${catLabel}${locLabel}.` },
-            { eventName: "NextGen Event Tech", website: "https://www.skyline.com", servicesOffered: `Advanced event tech, custom lightboxes, mobile tracking hubs, and immersive high-fidelity sound layouts${svcLabel}.` },
-            { eventName: "Beacon Staffing Solutions", website: "https://www.shepardes.com", servicesOffered: `Qualified brand ambassadors, technical production supervisors, and hosts${locLabel} for custom sectors.` },
-            { eventName: "Stellar Creative Spaces", website: "https://www.czarnowski.com", servicesOffered: `Award-winning brand architecture, pop-up structures, and immersive spatial experience setups.` },
-            { eventName: "Matrix AV & Lighting", website: "https://www.wearesparks.com", servicesOffered: `Professional video scaling, audio engineering, smart lighting rigs, and dynamic projection mapping.` },
-            { eventName: "Infinity Exhibitor Hub", website: "https://www.derse.com", servicesOffered: `Convenient modular displays, fabric backdrops, signage printing, and physical logistics setup.` },
-            { eventName: "Nexus Brand Activations", website: "https://www.impact-xm.com", servicesOffered: `Experiential product launches, luxury goods display design, and corporate presentations support.` },
-            { eventName: "SafeGuard Compliance", website: "https://www.nimlok.com", servicesOffered: `Workplace and venue safety advisors, health compliance officers, and electrical verification experts.` }
+            { eventName: "Elite Expo Designs", website: "https://www.freeman.com", servicesOffered: `Premier event vendor${catLabel}${svcLabel}${locLabel}. Specialized in custom structural booths, high-end projection scaling, and regional compliance.`, sectorCategory: category || "Exhibit Build & Fabrication", estimatedAttendance: "Large-Scale (10,000+)" },
+            { eventName: "Apex Production Group", website: "https://www.ges.com", servicesOffered: `Full-service event agency${locLabel} specializing in industrial tradeshows, interactive digital overlays, and premium staging.`, sectorCategory: category || "Audio-Visual Production", estimatedAttendance: "5,000 - 50,000" },
+            { eventName: "Vanguard Event Logistics", website: "https://www.hargroveinc.com", servicesOffered: `Global transport, modular structures, and fast-track custom fabrication layouts${catLabel}${locLabel}.`, sectorCategory: category || "Event Logistics & Freight", estimatedAttendance: "All Event Sizes" },
+            { eventName: "NextGen Event Tech", website: "https://www.skyline.com", servicesOffered: `Advanced event tech, custom lightboxes, mobile tracking hubs, and immersive high-fidelity sound layouts${svcLabel}.`, sectorCategory: category || "Event Technology & Software", estimatedAttendance: "2,000 - 25,000" },
+            { eventName: "Beacon Staffing Solutions", website: "https://www.shepardes.com", servicesOffered: `Qualified brand ambassadors, technical production supervisors, and hosts${locLabel} for custom sectors.`, sectorCategory: category || "Event Staffing & Security", estimatedAttendance: "1,000 - 50,000" },
+            { eventName: "Stellar Creative Spaces", website: "https://www.czarnowski.com", servicesOffered: `Award-winning brand architecture, pop-up structures, and immersive spatial experience setups.`, sectorCategory: category || "Brand Architecture & Design", estimatedAttendance: "5,000 - 75,000" },
+            { eventName: "Matrix AV & Lighting", website: "https://www.wearesparks.com", servicesOffered: `Professional video scaling, audio engineering, smart lighting rigs, and dynamic projection mapping.`, sectorCategory: category || "Lighting & Sound Engineering", estimatedAttendance: "3,000 - 30,000" },
+            { eventName: "Infinity Exhibitor Hub", website: "https://www.derse.com", servicesOffered: `Convenient modular displays, fabric backdrops, signage printing, and physical logistics setup.`, sectorCategory: category || "Modular Displays & Print", estimatedAttendance: "All Event Sizes" },
+            { eventName: "Nexus Brand Activations", website: "https://www.impact-xm.com", servicesOffered: `Experiential product launches, luxury goods display design, and corporate presentations support.`, sectorCategory: category || "Experiential Activations", estimatedAttendance: "500 - 15,000" },
+            { eventName: "SafeGuard Compliance", website: "https://www.nimlok.com", servicesOffered: `Workplace and venue safety advisors, health compliance officers, and electrical verification experts.`, sectorCategory: category || "Safety & Compliance", estimatedAttendance: "All Event Sizes" }
           ];
         } else {
           const catLabel = category ? ` (${category})` : "";
           const typeLabel = eventType ? eventType : "Convention";
           const locLabel = location ? ` at ${location}` : " Event Hub";
-          const attLabel = `Target attendance: ${minAttendance.toLocaleString()} - ${maxAttendance.toLocaleString()}`;
+          const attRange = `${minAttendance.toLocaleString()} - ${maxAttendance.toLocaleString()} attendees`;
+          const attLabel = `Target attendance: ${attRange}`;
           const dateDesc = (startDate || endDate) ? `Scheduled for ${startDate || 'soon'} to ${endDate || 'future'}` : "Annual Meeting";
           
           mockResults = [
-            { eventName: `Global Tech & ${typeLabel}${catLabel}`, website: "https://www.ces.tech", servicesOffered: `Keynote innovation, expert speaker panels, deep dive research labs, and B2B matchmaking. ${attLabel}. ${dateDesc}${locLabel}.` },
-            { eventName: `National Sector Summit ${typeLabel}`, website: "https://www.rsaconference.com", servicesOffered: `Regional focus, trade exhibition aisles, technology previews, and collaborative partner networks. ${attLabel}. ${dateDesc}${locLabel}.` },
-            { eventName: `Industry Leadership Forum`, website: "https://aws.amazon.com/reinvent/", servicesOffered: `Executive networking dinners, corporate strategy workshops, venture presentation opportunities. ${attLabel}. ${dateDesc}${locLabel}.` },
-            { eventName: `International Tradeshow Expo`, website: "https://www.sxsw.com", servicesOffered: `Consumer displays, hands-on product demonstrations, global product launches, and press galas. ${attLabel}. ${dateDesc}${locLabel}.` },
-            { eventName: `Next-Gen Innovation Pavilion`, website: "https://www.mwcbarcelona.com", servicesOffered: `Startup showcase arenas, interactive gaming/tech zone, public demonstration stages. ${attLabel}. ${dateDesc}${locLabel}.` },
-            { eventName: `Pioneer Development Congress`, website: "https://www.gartner.com", servicesOffered: `Technical bootcamps, developer sandboxes, hackathon arenas, and product architect consultations. ${attLabel}. ${dateDesc}${locLabel}.` },
-            { eventName: `Synergy Corporate Tradeshow`, website: "https://www.salesforce.com/dreamforce/", servicesOffered: `Sales pipeline coaching, lead generation hubs, brand activations, and modular supplier layouts. ${attLabel}. ${dateDesc}${locLabel}.` },
-            { eventName: `Alliance Annual Workshop`, website: "https://www.inbound.com", servicesOffered: `Peer-to-peer mentoring groups, interactive hands-on skill workshops, and certifications. ${attLabel}. ${dateDesc}${locLabel}.` },
-            { eventName: `Apex Commerce & Tradeshow`, website: "https://www.shopify.com", servicesOffered: `Retail strategy summits, e-commerce integration hubs, logistics optimization roundtables. ${attLabel}. ${dateDesc}${locLabel}.` },
-            { eventName: `Horizon Climate & Resource Expo`, website: "https://www.epa.gov", servicesOffered: `Sustainability focus workshops, green technology showcases, and environmental policy panels. ${attLabel}. ${dateDesc}${locLabel}.` }
+            { eventName: `Global Tech & ${typeLabel}${catLabel}`, website: "https://www.ces.tech", servicesOffered: `Keynote innovation, expert speaker panels, deep dive research labs, and B2B matchmaking. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Technology & Electronics", estimatedAttendance: attRange },
+            { eventName: `National Sector Summit ${typeLabel}`, website: "https://www.rsaconference.com", servicesOffered: `Regional focus, trade exhibition aisles, technology previews, and collaborative partner networks. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Cybersecurity & IT", estimatedAttendance: attRange },
+            { eventName: `Industry Leadership Forum`, website: "https://aws.amazon.com/reinvent/", servicesOffered: `Executive networking dinners, corporate strategy workshops, venture presentation opportunities. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Cloud & Enterprise Software", estimatedAttendance: attRange },
+            { eventName: `International Tradeshow Expo`, website: "https://www.sxsw.com", servicesOffered: `Consumer displays, hands-on product demonstrations, global product launches, and press galas. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Media, Music & Culture", estimatedAttendance: attRange },
+            { eventName: `Next-Gen Innovation Pavilion`, website: "https://www.mwcbarcelona.com", servicesOffered: `Startup showcase arenas, interactive gaming/tech zone, public demonstration stages. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Telecommunications & Mobile", estimatedAttendance: attRange },
+            { eventName: `Pioneer Development Congress`, website: "https://www.gartner.com", servicesOffered: `Technical bootcamps, developer sandboxes, hackathon arenas, and product architect consultations. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Software Engineering", estimatedAttendance: attRange },
+            { eventName: `Synergy Corporate Tradeshow`, website: "https://www.salesforce.com/dreamforce/", servicesOffered: `Sales pipeline coaching, lead generation hubs, brand activations, and modular supplier layouts. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "CRM & Sales Enterprise", estimatedAttendance: attRange },
+            { eventName: `Alliance Annual Workshop`, website: "https://www.inbound.com", servicesOffered: `Peer-to-peer mentoring groups, interactive hands-on skill workshops, and certifications. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Marketing & Customer Growth", estimatedAttendance: attRange },
+            { eventName: `Apex Commerce & Tradeshow`, website: "https://www.shopify.com", servicesOffered: `Retail strategy summits, e-commerce integration hubs, logistics optimization roundtables. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Retail & E-Commerce", estimatedAttendance: attRange },
+            { eventName: `Horizon Climate & Resource Expo`, website: "https://www.epa.gov", servicesOffered: `Sustainability focus workshops, green technology showcases, and environmental policy panels. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Energy & Environment", estimatedAttendance: attRange }
           ];
         }
 
@@ -705,6 +715,36 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
       setManualSubmitting(false);
     }
   };
+
+  const getSectorCategory = (item: BrowseResult): string | null => {
+    if (item.sectorCategory && item.sectorCategory.trim()) return item.sectorCategory.trim();
+    if (item.category && item.category.trim()) return item.category.trim();
+    return null;
+  };
+
+  const getEstimatedAttendance = (item: BrowseResult): string | null => {
+    if (item.estimatedAttendance && item.estimatedAttendance.trim()) return item.estimatedAttendance.trim();
+    if (item.attendance && item.attendance.trim()) return item.attendance.trim();
+    if (item.eventSize && item.eventSize.trim()) return item.eventSize.trim();
+    if (item.servicesOffered) {
+      const match = item.servicesOffered.match(/(?:target\s+)?attendance(?:\s*size)?:\s*([^.]+?)(?:\.|$)/i);
+      if (match && match[1]) {
+        return match[1].trim();
+      }
+    }
+    return null;
+  };
+
+  const isLeadClaimed = (item: BrowseResult) => {
+    const isInCue = researchCue.some(c => c.eventName.toLowerCase() === item.eventName.toLowerCase());
+    const activeClaimedLeads = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl.claimedAt));
+    const claimedLeadMatch = activeClaimedLeads.find(cl => isLeadMatch(item, cl));
+    return isInCue || !!claimedLeadMatch;
+  };
+
+  const displayedResults = hideClaimedLeads
+    ? results.filter(item => !isLeadClaimed(item))
+    : results;
 
   return (
     <div className="flex flex-col md:flex-row flex-1 overflow-hidden h-full gap-6 select-text">
@@ -1467,23 +1507,58 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
           </div>
         ) : (
         <>
-        <div className="flex items-center justify-between border-b border-white/5 pb-4 shrink-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-white/5 pb-4 gap-3 shrink-0">
           <div>
             <h1 className="text-lg font-bold text-white leading-tight">Criteria Database Search</h1>
             <p className="text-xs text-slate-400">Discover and push target entities to the official Research Cue.</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
+            {/* Hide Claimed Leads Toggle */}
+            <div 
+              onClick={() => {
+                const next = !hideClaimedLeads;
+                setHideClaimedLeads(next);
+                localStorage.setItem('hide_claimed_leads', String(next));
+              }}
+              className="flex items-center gap-2.5 bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 hover:border-white/20 px-3 py-1.5 rounded-lg transition-all cursor-pointer select-none"
+              title={hideClaimedLeads ? "Claimed leads are hidden. Click to show all." : "All leads are visible. Click to hide claimed leads."}
+            >
+              <span className="text-xs font-semibold text-slate-300">Hide Claimed Leads</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hideClaimedLeads}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const next = !hideClaimedLeads;
+                  setHideClaimedLeads(next);
+                  localStorage.setItem('hide_claimed_leads', String(next));
+                }}
+                className={cn(
+                  "relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none",
+                  hideClaimedLeads ? "bg-primary" : "bg-zinc-700"
+                )}
+              >
+                <span
+                  className={cn(
+                    "pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out",
+                    hideClaimedLeads ? "translate-x-4" : "translate-x-0"
+                  )}
+                />
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setMode('metrics')}
-              className="flex items-center gap-2 bg-gradient-to-r from-orange-500 to-amber-600 text-white font-bold py-1.5 px-3.5 rounded-lg text-xs transition-all hover:from-orange-600 hover:to-amber-700 active:scale-95 shadow-md shadow-orange-500/10 hover:shadow-orange-500/20 border border-orange-400/20 cursor-pointer"
+              className="flex items-center gap-2 bg-gradient-to-r from-orange-500 to-amber-600 text-white font-bold py-1.5 px-3.5 rounded-lg text-xs transition-all hover:from-orange-600 hover:to-amber-700 active:scale-95 shadow-md shadow-orange-500/10 hover:shadow-orange-500/20 border border-orange-400/20 cursor-pointer shrink-0"
             >
               <BarChart3 className="h-3.5 w-3.5" />
               Event Metrics Research
             </button>
             {results.length > 0 && (
-              <div className="text-[10px] font-mono text-primary font-bold bg-primary/10 border border-primary/15 rounded-md px-2.5 py-1 select-none">
-                SHOWING LISTINGS {results.length} ITEM(S) | PAGE {page}
+              <div className="text-[10px] font-mono text-primary font-bold bg-primary/10 border border-primary/15 rounded-md px-2.5 py-1 select-none shrink-0">
+                SHOWING LISTINGS {displayedResults.length}{hideClaimedLeads && displayedResults.length !== results.length ? ` / ${results.length}` : ''} ITEM(S) | PAGE {page}
               </div>
             )}
           </div>
@@ -1518,15 +1593,16 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
         <div className="flex-1 overflow-y-auto custom-scrollbar pt-4 select-text">
           {loading && results.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-8 select-none">
-              <div className="relative mb-6">
-                <motion.div 
-                  className="w-16 h-16 rounded-full border border-primary/30 border-t-primary"
-                  animate={{ rotate: 360 }}
-                  transition={{ repeat: Infinity, duration: 1.2, ease: "linear" }}
-                />
-                <Search className="absolute inset-0 m-auto h-6 w-6 text-primary animate-pulse" />
-              </div>
-              <p className="text-sm font-semibold text-white">Crawling index databases & directories...</p>
+              <div className="h-10 w-10 border-2 border-primary border-t-transparent rounded-full animate-spin mb-4" />
+              <h3 className="text-base font-bold text-white mb-1">Scanning Market Databases...</h3>
+              <p className="text-xs text-slate-400 max-w-sm">
+                Retrieving verified industry events and certified suppliers matching your parameters.
+              </p>
+            </div>
+          ) : isScanningPage ? (
+            <div className="h-full flex flex-col items-center justify-center text-center p-8 select-none">
+              <div className="h-8 w-8 border-2 border-primary border-t-transparent rounded-full animate-spin mb-4" />
+              <h3 className="text-sm font-bold text-white uppercase tracking-wider">Retrieving Market Intel...</h3>
               <p className="text-xs text-slate-500 mt-2 max-w-sm">Cross-referencing global portal structures, press logs, and domain networks with Gemini search grounding...</p>
             </div>
           ) : errorMessage ? (
@@ -1562,15 +1638,37 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                 </>
               )}
             </div>
+          ) : displayedResults.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center p-8 select-none">
+              <div className="h-12 w-12 rounded-full bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-orange-400 mb-3">
+                <ShieldAlert className="h-6 w-6" />
+              </div>
+              <h3 className="text-base font-bold text-white mb-1">All {results.length} Result{results.length === 1 ? '' : 's'} on this Page Are Claimed</h3>
+              <p className="text-xs text-slate-400 max-w-sm mb-4">
+                "Hide Claimed Leads" is active. Turn off the toggle in the upper right-hand corner to view claimed or retired listings, or search the next page.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setHideClaimedLeads(false);
+                  localStorage.setItem('hide_claimed_leads', 'false');
+                }}
+                className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer"
+              >
+                Show Claimed Leads
+              </button>
+            </div>
           ) : (
             <div className="space-y-4 select-text">
               <div className="grid gap-3 select-text">
-                {results.map((item, idx) => {
+                {displayedResults.map((item, idx) => {
                   const isInCue = researchCue.some(c => c.eventName.toLowerCase() === item.eventName.toLowerCase());
                   const activeClaimedLeads = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl.claimedAt));
                   const claimedLeadMatch = activeClaimedLeads.find(cl => isLeadMatch(item, cl));
                   const isClaimedByOthers = !!claimedLeadMatch && !isInCue;
                   const isRetired = claimedLeadMatch?.status === 'Retired';
+                  const sectorCat = getSectorCategory(item);
+                  const attendanceSize = getEstimatedAttendance(item);
 
                   return (
                     <motion.div 
@@ -1622,6 +1720,30 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                             </a>
                           )}
                         </div>
+
+                        {/* Sector Category and Estimated Attendance */}
+                        {(sectorCat || attendanceSize) && (
+                          <div className="flex items-center gap-2 text-xs font-medium text-slate-300 flex-wrap py-0.5">
+                            {sectorCat && (
+                              <div className="inline-flex items-center gap-1.5 text-slate-300">
+                                <Tag className="h-3 w-3 text-slate-400 shrink-0" />
+                                <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Category:</span>
+                                <span className="text-slate-200 font-semibold">{sectorCat}</span>
+                              </div>
+                            )}
+                            {sectorCat && attendanceSize && (
+                              <span className="text-slate-600 select-none font-thin">|</span>
+                            )}
+                            {attendanceSize && (
+                              <div className="inline-flex items-center gap-1.5 text-slate-300">
+                                <Users className="h-3 w-3 text-primary/80 shrink-0" />
+                                <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Attendance:</span>
+                                <span className="text-primary font-bold">{attendanceSize}</span>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         <p className={cn("text-xs select-text leading-relaxed font-medium", isClaimedByOthers ? "text-slate-400" : "text-slate-350")}>
                           <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold block mb-0.5 not-italic">Focus & Services</span>
                           {item.servicesOffered}

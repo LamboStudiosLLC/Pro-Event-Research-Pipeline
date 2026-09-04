@@ -57,7 +57,9 @@ app.post("/api/browse", async (req, res) => {
       Return the following JSON structure for each:
       - eventName: Company/vendor name.
       - website: Official website URL (absolute, valid link).
-      - servicesOffered: Standard, concise description of exactly what services they offer (e.g. "Scenic design, custom exhibit booth construction, event audio-visual production, event strategy").`;
+      - servicesOffered: Standard, concise description of exactly what services they offer (e.g. "Scenic design, custom exhibit booth construction, event audio-visual production, event strategy").
+      - sectorCategory: Primary sector or specialty category (e.g. "Exhibit Build & Fabrication", "Audio-Visual Production", "Event Logistics").
+      - estimatedAttendance: Event size or scale they typically service if known, or "All Event Sizes".`;
     } else {
       const formattedDates = (startDate || endDate)
         ? `Between ${startDate || 'unspecified start'} and ${endDate || 'unspecified end'}`
@@ -82,7 +84,9 @@ app.post("/api/browse", async (req, res) => {
       Return the following JSON structure for each:
       - eventName: Official name of the conference or trade show.
       - website: Official event website URL or organizer website URL (absolute, valid link).
-      - servicesOffered: Key event elements, services offered to attendees, or key discussion focus areas (e.g. "B2B sales networking, medical panels, technical keynote presentations, virtual lobby workshops").`;
+      - servicesOffered: Key event elements, services offered to attendees, or key discussion focus areas (e.g. "B2B sales networking, medical panels, technical keynote presentations, virtual lobby workshops").
+      - sectorCategory: Industry or sector category for this event (e.g. "Technology", "Healthcare", "Manufacturing", "Energy", "Automotive", etc.).
+      - estimatedAttendance: Estimated attendance size or event size (e.g. "15,000+", "5,000 - 10,000", "25,000 attendees", "2,500"). If approximate, provide a realistic estimate.`;
     }
 
     const response = await ai.models.generateContent({
@@ -101,7 +105,9 @@ app.post("/api/browse", async (req, res) => {
                 properties: {
                   eventName: { type: Type.STRING },
                   website: { type: Type.STRING },
-                  servicesOffered: { type: Type.STRING }
+                  servicesOffered: { type: Type.STRING },
+                  sectorCategory: { type: Type.STRING },
+                  estimatedAttendance: { type: Type.STRING }
                 },
                 required: ["eventName", "website", "servicesOffered"]
               }
@@ -120,29 +126,29 @@ app.post("/api/browse", async (req, res) => {
     let fallbackResults: any[] = [];
     if (searchType === "vendor") {
       fallbackResults = [
-        { eventName: "Freeman Exhibit Services", website: "https://www.freeman.com", servicesOffered: "Exposition logistics, custom exhibit booth construction, event audio-visual production, event strategy." },
-        { eventName: "GES (Global Experience Specialists)", website: "https://www.ges.com", servicesOffered: "Trade show decorating, custom fabrication, modular stand packages, general service contracting." },
-        { eventName: "Hargrove Inc.", website: "https://www.hargroveinc.com", servicesOffered: "Bespoke brand activations, experiential marketing setups, gala decor, large-format sign prints." },
-        { eventName: "Shepard Exposition Services", website: "https://www.shepardes.com", servicesOffered: "Exhibitor customer support, electrical layouts, material handling, event registration design." },
-        { eventName: "Czarnowski", website: "https://www.czarnowski.com", servicesOffered: "Brand environments, digital interaction booths, temporary structure design, warehouse logistics." },
-        { eventName: "Sparks Agency", website: "https://www.wearesparks.com", servicesOffered: "Immersive pop-up retail, corporate event strategy, customized booth graphics, digital telemetry." },
-        { eventName: "Derse", website: "https://www.derse.com", servicesOffered: "Face-to-face marketing environments, exhibit build, program management, technology integration." },
-        { eventName: "Skyline Exhibits", website: "https://www.skyline.com", servicesOffered: "Modular lightboxes, banner displays, banner stands, fabric trade show displays, rental designs." },
-        { eventName: "Nimlok", website: "https://www.nimlok.com", servicesOffered: "Custom modular exhibits, custom tension fabric backdrops, pop-up trade show booths." },
-        { eventName: "Impact XM", website: "https://www.impact-xm.com", servicesOffered: "Experiential marketing, live brand space activation, event technology management, virtual events." }
+        { eventName: "Freeman Exhibit Services", website: "https://www.freeman.com", servicesOffered: "Exposition logistics, custom exhibit booth construction, event audio-visual production, event strategy.", sectorCategory: "Exposition Services & Logistics", estimatedAttendance: "Large-Scale (10,000+)" },
+        { eventName: "GES (Global Experience Specialists)", website: "https://www.ges.com", servicesOffered: "Trade show decorating, custom fabrication, modular stand packages, general service contracting.", sectorCategory: "Trade Show Decorating", estimatedAttendance: "5,000 - 50,000" },
+        { eventName: "Hargrove Inc.", website: "https://www.hargroveinc.com", servicesOffered: "Bespoke brand activations, experiential marketing setups, gala decor, large-format sign prints.", sectorCategory: "Brand Activations & Staging", estimatedAttendance: "1,000 - 25,000" },
+        { eventName: "Shepard Exposition Services", website: "https://www.shepardes.com", servicesOffered: "Exhibitor customer support, electrical layouts, material handling, event registration design.", sectorCategory: "Exhibition Contracting", estimatedAttendance: "5,000 - 30,000" },
+        { eventName: "Czarnowski", website: "https://www.czarnowski.com", servicesOffered: "Brand environments, digital interaction booths, temporary structure design, warehouse logistics.", sectorCategory: "Exhibit Fabrication", estimatedAttendance: "10,000+" },
+        { eventName: "Sparks Agency", website: "https://www.wearesparks.com", servicesOffered: "Immersive pop-up retail, corporate event strategy, customized booth graphics, digital telemetry.", sectorCategory: "Experiential Agency", estimatedAttendance: "2,500 - 20,000" },
+        { eventName: "Derse", website: "https://www.derse.com", servicesOffered: "Face-to-face marketing environments, exhibit build, program management, technology integration.", sectorCategory: "Marketing Environments", estimatedAttendance: "5,000 - 40,000" },
+        { eventName: "Skyline Exhibits", website: "https://www.skyline.com", servicesOffered: "Modular lightboxes, banner displays, banner stands, fabric trade show displays, rental designs.", sectorCategory: "Modular Displays", estimatedAttendance: "500 - 15,000" },
+        { eventName: "Nimlok", website: "https://www.nimlok.com", servicesOffered: "Custom modular exhibits, custom tension fabric backdrops, pop-up trade show booths.", sectorCategory: "Custom Exhibits", estimatedAttendance: "1,000 - 20,000" },
+        { eventName: "Impact XM", website: "https://www.impact-xm.com", servicesOffered: "Experiential marketing, live brand space activation, event technology management, virtual events.", sectorCategory: "Event Technology & Marketing", estimatedAttendance: "5,000+" }
       ];
     } else {
       fallbackResults = [
-        { eventName: "CES (Consumer Electronics Show)", website: "https://www.ces.tech", servicesOffered: "Technology showcases, electronics keynotes, investor match-making, innovation pitch stages." },
-        { eventName: "RSA Conference", website: "https://www.rsaconference.com", servicesOffered: "Cybersecurity roundtables, server security workshops, keynote panels, direct expert consulting." },
-        { eventName: "AWS re:Invent", website: "https://aws.amazon.com/reinvent/", servicesOffered: "Cloud computing bootcamps, technical dev labs, networking arenas, cloud solutions exhibits." },
-        { eventName: "SXSW (South by Southwest)", website: "https://www.sxsw.com", servicesOffered: "Creative media panels, film premieres, music showcases, AI panels, tech startup hub." },
-        { eventName: "Mobile World Congress (MWC)", website: "https://www.mwcbarcelona.com", servicesOffered: "5G technology forums, smartphone hardware reveals, telecom industry roundtables, B2B networks." },
-        { eventName: "Gartner IT Symposium/Xpo", website: "https://www.gartner.com", servicesOffered: "Analyst briefings, executive leadership summits, strategic IT roadmaps, enterprise tech booths." },
-        { eventName: "Salesforce Dreamforce", website: "https://www.salesforce.com/dreamforce/", servicesOffered: "SaaS strategy workshops, keynotes, customer success exhibitions, platform integrations." },
-        { eventName: "HubSpot INBOUND", website: "https://www.inbound.com", servicesOffered: "Digital marketing sessions, email marketing lectures, sales masterclasses, creator discussions." },
-        { eventName: "Black Hat USA", website: "https://www.blackhat.com", servicesOffered: "Information security briefings, technical training, tool demonstrations, networking lounges." },
-        { eventName: "InfoComm", website: "https://www.infocommshow.org", servicesOffered: "A/V systems integration, professional sound design booths, staging panels, VR system demos." }
+        { eventName: "CES (Consumer Electronics Show)", website: "https://www.ces.tech", servicesOffered: "Technology showcases, electronics keynotes, investor match-making, innovation pitch stages.", sectorCategory: "Consumer Electronics & Tech", estimatedAttendance: "115,000+ attendees" },
+        { eventName: "RSA Conference", website: "https://www.rsaconference.com", servicesOffered: "Cybersecurity roundtables, server security workshops, keynote panels, direct expert consulting.", sectorCategory: "Cybersecurity", estimatedAttendance: "45,000 attendees" },
+        { eventName: "AWS re:Invent", website: "https://aws.amazon.com/reinvent/", servicesOffered: "Cloud computing bootcamps, technical dev labs, networking arenas, cloud solutions exhibits.", sectorCategory: "Cloud Computing", estimatedAttendance: "65,000 attendees" },
+        { eventName: "SXSW (South by Southwest)", website: "https://www.sxsw.com", servicesOffered: "Creative media panels, film premieres, music showcases, AI panels, tech startup hub.", sectorCategory: "Media, Music & Innovation", estimatedAttendance: "70,000+ attendees" },
+        { eventName: "Mobile World Congress (MWC)", website: "https://www.mwcbarcelona.com", servicesOffered: "5G technology forums, smartphone hardware reveals, telecom industry roundtables, B2B networks.", sectorCategory: "Telecommunications", estimatedAttendance: "88,000 attendees" },
+        { eventName: "Gartner IT Symposium/Xpo", website: "https://www.gartner.com", servicesOffered: "Analyst briefings, executive leadership summits, strategic IT roadmaps, enterprise tech booths.", sectorCategory: "Information Technology", estimatedAttendance: "9,000 attendees" },
+        { eventName: "Salesforce Dreamforce", website: "https://www.salesforce.com/dreamforce/", servicesOffered: "SaaS strategy workshops, keynotes, customer success exhibitions, platform integrations.", sectorCategory: "Software & SaaS", estimatedAttendance: "40,000+ attendees" },
+        { eventName: "HubSpot INBOUND", website: "https://www.inbound.com", servicesOffered: "Digital marketing sessions, email marketing lectures, sales masterclasses, creator discussions.", sectorCategory: "Digital Marketing & Sales", estimatedAttendance: "11,000 attendees" },
+        { eventName: "Black Hat USA", website: "https://www.blackhat.com", servicesOffered: "Information security briefings, technical training, tool demonstrations, networking lounges.", sectorCategory: "Cybersecurity", estimatedAttendance: "20,000 attendees" },
+        { eventName: "InfoComm", website: "https://www.infocommshow.org", servicesOffered: "A/V systems integration, professional sound design booths, staging panels, VR system demos.", sectorCategory: "A/V Systems & Broadcasting", estimatedAttendance: "30,000 attendees" }
       ];
     }
 
@@ -150,7 +156,9 @@ app.post("/api/browse", async (req, res) => {
       fallbackResults = fallbackResults.map((item, idx) => ({
         eventName: `${item.eventName} (Set ${currentPage})`,
         website: item.website,
-        servicesOffered: `${item.servicesOffered}`
+        servicesOffered: `${item.servicesOffered}`,
+        sectorCategory: item.sectorCategory,
+        estimatedAttendance: item.estimatedAttendance
       }));
     }
 
