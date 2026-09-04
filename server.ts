@@ -164,8 +164,8 @@ app.post("/api/research", async (req, res) => {
     return res.status(400).json({ error: "Event name is required" });
   }
 
-  // Support custom model or fallback to gemini-3.5-flash
-  const scanModel = model || "gemini-3.5-flash";
+  // Support custom model or fallback to gemini-3.8-flash
+  const scanModel = model || "gemini-3.8-flash";
   const currentSearchType = searchType || "event";
 
   try {

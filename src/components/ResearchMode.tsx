@@ -297,11 +297,15 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
   const [savedEventsExpanded, setSavedEventsExpanded] = useState(true);
   const [projectName, setProjectName] = useState('');
   const [copiedContactIdx, setCopiedContactIdx] = useState<number | null>(null);
-  const [selectedModel, setSelectedModel] = useState('gemini-3.5-flash');
+  const [selectedModel, setSelectedModel] = useState('gemini-3.8-flash');
   const [leftActiveTab, setLeftActiveTab] = useState<'cue' | 'scans' | 'pipeline'>('cue');
   const [scannedList, setScannedList] = useState<any[]>([]);
   const [searchType, setSearchType] = useState<'event' | 'vendor'>('event');
   
+  // List Editor Sorting & Live Search Filter
+  const [listSortBy, setListSortBy] = useState<'a-z' | 'z-a' | 'recent'>('a-z');
+  const [listSearch, setListSearch] = useState('');
+
   // Cue Selection Scan Mode States
   const [cueSelectModeActive, setCueSelectModeActive] = useState(false);
   const [selectedCueItems, setSelectedCueItems] = useState<ResearchCueItem[]>([]);
@@ -321,6 +325,40 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
   const filteredScans = scannedList.filter(scan => 
     !scan?.eventName || !savedEvents.some(saved => saved?.eventName?.toLowerCase() === scan.eventName.toLowerCase())
   );
+
+  // Helper to filter by name live and sort by A-Z, Z-A, or Recently Added
+  const sortAndFilterItems = <T extends { eventName?: string; createdAt?: any }>(items: T[]): T[] => {
+    let result = items;
+    if (listSearch.trim()) {
+      const q = listSearch.trim().toLowerCase();
+      result = result.filter(item => (item.eventName || '').toLowerCase().includes(q));
+    }
+    const sorted = [...result];
+    if (listSortBy === 'a-z') {
+      sorted.sort((a, b) => (a.eventName || '').localeCompare(b.eventName || ''));
+    } else if (listSortBy === 'z-a') {
+      sorted.sort((a, b) => (b.eventName || '').localeCompare(a.eventName || ''));
+    } else if (listSortBy === 'recent') {
+      sorted.sort((a, b) => {
+        const getMillis = (item: any) => {
+          if (!item?.createdAt) return 0;
+          if (typeof item.createdAt.toMillis === 'function') return item.createdAt.toMillis();
+          if (item.createdAt.seconds) return item.createdAt.seconds * 1000;
+          if (typeof item.createdAt === 'number') return item.createdAt;
+          const d = new Date(item.createdAt).getTime();
+          return isNaN(d) ? 0 : d;
+        };
+        const diff = getMillis(b) - getMillis(a);
+        if (diff !== 0) return diff;
+        return (a.eventName || '').localeCompare(b.eventName || '');
+      });
+    }
+    return sorted;
+  };
+
+  const displayedCue = sortAndFilterItems(filteredCue);
+  const displayedScans = sortAndFilterItems(filteredScans);
+  const displayedPipeline = sortAndFilterItems(savedEvents);
   
   const [simulationMode, setSimulationMode] = useState<boolean>(() => localStorage.getItem('research_sim_mode') === 'true');
   const [spendingCapError, setSpendingCapError] = useState<string | null>(null);
@@ -393,11 +431,11 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
   const handleSelectAllListItems = () => {
     let ids: string[] = [];
     if (leftActiveTab === 'cue') {
-      ids = filteredCue.map(c => c.cueId);
+      ids = displayedCue.map(c => c.cueId);
     } else if (leftActiveTab === 'scans') {
-      ids = filteredScans.map(s => s.scanId);
+      ids = displayedScans.map(s => s.scanId);
     } else if (leftActiveTab === 'pipeline') {
-      ids = savedEvents.map(e => e.eventId);
+      ids = displayedPipeline.map(e => e.eventId);
     }
     setSelectedListItems(ids);
   };
@@ -1932,7 +1970,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
           body: JSON.stringify({ 
             eventName: name, 
             filters, 
-            model: 'gemini-3.5-flash', 
+            model: selectedModel, 
             searchType 
           })
         });
@@ -2536,7 +2574,7 @@ Pro Event Research Team`;
           body: JSON.stringify({ 
             eventName: name, 
             filters, 
-            model: 'gemini-3.5-flash', 
+            model: selectedModel, 
             searchType: currentSearchType 
           })
         });
@@ -2674,6 +2712,78 @@ Pro Event Research Team`;
             </button>
           </div>
 
+          {/* Sorting & Live-Search Filter System */}
+          <div className="shrink-0 flex flex-col gap-2 pt-0.5 pb-0.5">
+            {/* Live Search Field */}
+            <div className="relative flex items-center">
+              <Search className="h-3.5 w-3.5 text-slate-500 absolute left-2.5 pointer-events-none" />
+              <input
+                type="text"
+                value={listSearch}
+                onChange={(e) => setListSearch(e.target.value)}
+                placeholder="Search list by name..."
+                className="w-full pl-8 pr-7 py-1.5 bg-zinc-950/70 border border-white/10 rounded-xl text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/30 transition-all shadow-inner"
+              />
+              {listSearch && (
+                <button
+                  type="button"
+                  onClick={() => setListSearch('')}
+                  className="absolute right-2 p-0.5 text-slate-400 hover:text-white rounded transition-colors cursor-pointer"
+                  title="Clear search"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
+            {/* Sorting Buttons */}
+            <div className="flex items-center gap-1 bg-zinc-950/60 p-1 border border-white/5 rounded-xl">
+              <span className="text-[9px] font-bold text-slate-500 uppercase px-1.5 shrink-0 select-none">
+                Sort:
+              </span>
+              <button
+                type="button"
+                onClick={() => setListSortBy('a-z')}
+                className={cn(
+                  "flex-1 py-1 px-1 rounded-lg text-[9.5px] font-semibold transition-all text-center cursor-pointer select-none",
+                  listSortBy === 'a-z'
+                    ? "bg-white/15 text-white font-bold border border-white/20 shadow-sm"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent"
+                )}
+                title="Sort A to Z"
+              >
+                A-Z
+              </button>
+              <button
+                type="button"
+                onClick={() => setListSortBy('z-a')}
+                className={cn(
+                  "flex-1 py-1 px-1 rounded-lg text-[9.5px] font-semibold transition-all text-center cursor-pointer select-none",
+                  listSortBy === 'z-a'
+                    ? "bg-white/15 text-white font-bold border border-white/20 shadow-sm"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent"
+                )}
+                title="Sort Z to A"
+              >
+                Z-A
+              </button>
+              <button
+                type="button"
+                onClick={() => setListSortBy('recent')}
+                className={cn(
+                  "flex-1 py-1 px-1 rounded-lg text-[9.5px] font-semibold transition-all text-center cursor-pointer select-none flex items-center justify-center gap-1",
+                  listSortBy === 'recent'
+                    ? "bg-white/15 text-white font-bold border border-white/20 shadow-sm"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent"
+                )}
+                title="Sort by Recently Added"
+              >
+                <Clock className="h-2.5 w-2.5 shrink-0" />
+                <span>Recent</span>
+              </button>
+            </div>
+          </div>
+
           {/* List Editor Selection Active Bar */}
           {listSelectMode && (
             <div className="shrink-0 p-3 bg-zinc-950/80 border border-white/10 rounded-2xl flex flex-col gap-2.5 shadow-inner">
@@ -2801,12 +2911,14 @@ Pro Event Research Team`;
                   "flex-1 overflow-y-auto custom-scrollbar space-y-1.5 pr-0.5 mt-1 rounded-xl p-1 transition-all duration-300",
                   (cueSelectModeActive || listSelectMode) ? "border-2 border-primary/30 bg-[#0c0d12]/50 shadow-[0_0_15px_rgba(var(--primary-rgb),0.1)]" : ""
                 )}>
-                  {filteredCue.length === 0 ? (
+                  {displayedCue.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-white/5 flex flex-col items-center justify-center p-4 text-center select-none h-32">
-                      <span className="text-[9px] text-slate-600 font-bold uppercase tracking-wider">No items cued</span>
+                      <span className="text-[9px] text-slate-600 font-bold uppercase tracking-wider">
+                        {listSearch ? `No items match "${listSearch}"` : "No items cued"}
+                      </span>
                     </div>
                   ) : (
-                    filteredCue.map((ev) => {
+                    displayedCue.map((ev) => {
                       const isSelected = queryText.toLowerCase() === ev.eventName.toLowerCase();
                       const isCueItemSelected = selectedCueItems.some(c => c.cueId === ev.cueId);
                       const selectionIndex = selectedCueItems.findIndex(c => c.cueId === ev.cueId);
@@ -2908,13 +3020,15 @@ Pro Event Research Team`;
 
             {leftActiveTab === 'scans' && (
               <div className="flex-1 overflow-y-auto custom-scrollbar space-y-1.5 pr-0.5 mt-1">
-                {filteredScans.length === 0 ? (
+                {displayedScans.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-white/5 flex flex-col items-center justify-center p-4 text-center select-none h-32">
                     <Search className="h-5 w-5 text-slate-700 mb-1.5" />
-                    <span className="text-[9px] text-slate-600 font-bold uppercase tracking-wider">No scans finished yet</span>
+                    <span className="text-[9px] text-slate-600 font-bold uppercase tracking-wider">
+                      {listSearch ? `No scans match "${listSearch}"` : "No scans finished yet"}
+                    </span>
                   </div>
                 ) : (
-                  filteredScans.map((ev) => {
+                  displayedScans.map((ev) => {
                     const isSelected = result && (result.eventName.toLowerCase() === ev.eventName.toLowerCase());
                     const isInPipeline = savedEvents.some(s => s.eventName.toLowerCase() === ev.eventName.toLowerCase());
                     return (
@@ -2993,13 +3107,15 @@ Pro Event Research Team`;
 
             {leftActiveTab === 'pipeline' && (
               <div className="flex-1 overflow-y-auto custom-scrollbar space-y-1.5 pr-0.5 mt-1">
-                {savedEvents.length === 0 ? (
+                {displayedPipeline.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-white/5 flex flex-col items-center justify-center p-4 text-center select-none h-32">
                     <Bookmark className="h-5 w-5 text-slate-700 mb-1.5" />
-                    <span className="text-[9px] text-slate-600 font-bold uppercase tracking-wider">No events saved to pipeline</span>
+                    <span className="text-[9px] text-slate-600 font-bold uppercase tracking-wider">
+                      {listSearch ? `No leads match "${listSearch}"` : "No events saved to pipeline"}
+                    </span>
                   </div>
                 ) : (
-                  savedEvents.map((ev) => {
+                  displayedPipeline.map((ev) => {
                     const isSelected = result && (result.eventName === ev.eventName || (result as any).eventId === ev.eventId);
                     return (
                       <div key={ev.eventId} className="relative group select-text">

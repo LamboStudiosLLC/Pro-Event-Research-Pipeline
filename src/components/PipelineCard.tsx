@@ -211,6 +211,8 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
   const [featuredNoteId, setFeaturedNoteId] = useState<string | null>(null);
   const [newNoteValue, setNewNoteValue] = useState("");
   const isExpanded = selectedEventId === event.eventId;
+  const hasExpandedCard = Boolean(selectedEventId);
+  const isDimmed = hasExpandedCard && !isExpanded;
   const cardRef = useRef<HTMLDivElement>(null);
 
   const [isEditingDetails, setIsEditingDetails] = useState(false);
@@ -361,6 +363,7 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
   const [selectedComposeContact, setSelectedComposeContact] = useState<any>(null);
   const [isMailClientSelectorOpen, setIsMailClientSelectorOpen] = useState(false);
   const [preferredMailClient, setPreferredMailClient] = useState<string | null>(() => localStorage.getItem("preferred_mail_client"));
+  const [preferredGmailSender, setPreferredGmailSender] = useState<string>(() => localStorage.getItem("preferred_gmail_sender") || "");
   const [pendingTemplateId, setPendingTemplateId] = useState<string | null>(null);
 
   const defaultCc = "chris@druid-events.com";
@@ -527,7 +530,7 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
     }
   };
 
-  const launchEmailClient = (clientKey: string) => {
+  const launchEmailClient = (clientKey: string, gmailMode: "inbox" | "standalone" = "inbox") => {
     const toEmail = selectedComposeContact?.email || "";
     const subject = emailSubject || `Outreach - ${event.eventName}`;
     
@@ -549,17 +552,44 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
     
     let url = "";
     if (clientKey === "gmail") {
-      url = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(toEmail)}&cc=${encodeURIComponent(ccEmail)}&su=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
+      const ccParam = ccEmail ? `&cc=${encodeURIComponent(ccEmail)}` : '';
+      const suParam = subject ? `&su=${encodeURIComponent(subject)}` : '';
+      const bodyParam = emailText ? `&body=${encodeURIComponent(emailText)}` : '';
+      const composeDestination = `https://mail.google.com/mail/?view=cm&to=${encodeURIComponent(toEmail)}${ccParam}${suParam}${bodyParam}`;
+
+      // Route through Google AccountChooser so the user selects the sender account first
+      const emailParam = preferredGmailSender?.trim() ? `&Email=${encodeURIComponent(preferredGmailSender.trim())}` : '';
+      url = `https://accounts.google.com/AccountChooser?service=mail${emailParam}&continue=${encodeURIComponent(composeDestination)}`;
+
+      try {
+        navigator.clipboard.writeText(emailText);
+        setCopiedDraft(true);
+        setTimeout(() => setCopiedDraft(false), 3000);
+      } catch {
+        // ignore
+      }
     } else if (clientKey === "outlook") {
       url = `https://outlook.live.com/owa/?path=/mail/action/compose&to=${encodeURIComponent(toEmail)}&cc=${encodeURIComponent(ccEmail)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
     } else if (clientKey === "yahoo") {
       url = `https://compose.mail.yahoo.com/?to=${encodeURIComponent(toEmail)}&cc=${encodeURIComponent(ccEmail)}&subj=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
+    } else if (clientKey === "macmail") {
+      url = `mailto:${encodeURIComponent(toEmail)}?cc=${encodeURIComponent(ccEmail)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
     } else {
       url = `mailto:${encodeURIComponent(toEmail)}?cc=${encodeURIComponent(ccEmail)}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(emailText)}`;
     }
 
-    if (clientKey === "default") {
+    if (clientKey === "default" || clientKey === "macmail") {
       window.location.href = url;
+    } else if (clientKey === "gmail") {
+      const width = 720;
+      const height = 760;
+      const left = Math.max(0, Math.round((window.screen.width - width) / 2));
+      const top = Math.max(0, Math.round((window.screen.height - height) / 2));
+      window.open(
+        url,
+        "GmailComposeWindow",
+        `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
+      );
     } else {
       window.open(url, "_blank");
     }
@@ -799,11 +829,17 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
       ref={cardRef}
       layout
       initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
+      animate={{ 
+        opacity: isDimmed ? 0.35 : 1, 
+        y: 0,
+        scale: isDimmed ? 0.995 : 1
+      }}
       exit={{ opacity: 0, y: 8 }}
       className={cn(
-        "w-full border-2 rounded-xl transition-all duration-500 shadow-md select-text p-3 flex flex-col relative overflow-hidden",
+        "w-full border-2 rounded-xl transition-all duration-300 shadow-md select-text p-3 flex flex-col relative overflow-hidden",
         getContainerClasses(),
+        isDimmed && "brightness-60 contrast-90 hover:opacity-75 hover:brightness-90",
+        isExpanded && "z-20 ring-2 ring-primary/40 shadow-2xl shadow-black/80"
       )}
     >
       {/* Horizontal row trigger bar */}
@@ -1262,7 +1298,7 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                         className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-primary hover:bg-secondary text-slate-900 font-bold rounded-lg text-[9px] cursor-pointer transition-all shadow-md"
                       >
                         <Zap className="h-3.5 w-3.5 text-slate-900 animate-pulse" />
-                        <span>New Email {preferredMailClient ? `(${preferredMailClient === 'gmail' ? 'Gmail' : preferredMailClient === 'outlook' ? 'Outlook' : preferredMailClient === 'yahoo' ? 'Yahoo' : 'Default'})` : ""}</span>
+                        <span>New Email {preferredMailClient ? `(${preferredMailClient === 'gmail' ? 'Gmail' : preferredMailClient === 'outlook' ? 'Outlook' : preferredMailClient === 'yahoo' ? 'Yahoo' : preferredMailClient === 'macmail' ? 'MacMail' : 'Default'})` : ""}</span>
                       </button>
                       {preferredMailClient && (
                         <button
@@ -1778,25 +1814,115 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                     <span className="text-xs font-semibold text-slate-200 group-hover/item:text-primary transition-colors">
                       Default Mail App
                     </span>
-                    <span className="text-[9px] text-slate-455">
-                      Opens Outlook, Mac Mail, Windows Mail (via mailto)
+                    <span className="text-[9px] text-slate-400">
+                      Opens system default email app (via mailto)
                     </span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => {
-                      launchEmailClient("gmail");
+                      launchEmailClient("macmail");
                     }}
                     className="w-full text-left p-2.5 rounded-lg bg-white/[0.02] hover:bg-primary/10 border border-white/5 hover:border-primary/25 transition-all flex flex-col gap-0.5 group/item cursor-pointer"
                   >
-                    <span className="text-xs font-semibold text-slate-200 group-hover/item:text-primary transition-colors">
-                      Google Gmail (Web)
+                    <span className="text-xs font-semibold text-slate-200 group-hover/item:text-primary transition-colors flex items-center justify-between">
+                      <span>MacMail</span>
+                      <span className="text-[8px] px-1.5 py-0.2 rounded bg-white/10 text-slate-300 font-mono">macOS</span>
                     </span>
-                    <span className="text-[9px] text-slate-455">
-                      Opens compose window in mail.google.com
+                    <span className="text-[9px] text-slate-400">
+                      Opens Apple Mail app (via mailto)
                     </span>
                   </button>
+
+                  <div className="w-full text-left p-2.5 rounded-lg bg-white/[0.02] hover:bg-primary/10 border border-white/5 hover:border-primary/25 transition-all flex flex-col gap-1.5 group/item">
+                    <div 
+                      onClick={() => launchEmailClient("gmail")}
+                      className="flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="text-xs font-semibold text-slate-200 group-hover/item:text-primary transition-colors">
+                        Google Gmail (Web)
+                      </span>
+                      <span className="text-[8px] px-1.5 py-0.2 rounded bg-primary/15 text-primary font-mono font-bold">
+                        Auto-Copied Text
+                      </span>
+                    </div>
+                    <span className="text-[9px] text-slate-400 leading-normal">
+                      Opens a compact prefilled composer pop-up with recipient, subject, and message body.
+                    </span>
+
+                    {/* Sender Account field */}
+                    <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-white/5" onClick={(e) => e.stopPropagation()}>
+                      <span className="text-[8.5px] text-slate-400 shrink-0 font-medium">Sender:</span>
+                      <input
+                        type="text"
+                        value={preferredGmailSender}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setPreferredGmailSender(val);
+                          if (val) {
+                            localStorage.setItem("preferred_gmail_sender", val);
+                          } else {
+                            localStorage.removeItem("preferred_gmail_sender");
+                          }
+                        }}
+                        placeholder="Leave blank to pick Google account on click"
+                        className="bg-zinc-900 border border-white/10 focus:border-primary/50 rounded px-2 py-0.5 text-[8.5px] text-slate-200 flex-1 placeholder:text-slate-500 focus:outline-none truncate font-mono"
+                        title="Your Gmail address to send from, or leave blank to prompt Google account picker before compose"
+                      />
+                      {preferredGmailSender ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreferredGmailSender("");
+                            localStorage.removeItem("preferred_gmail_sender");
+                          }}
+                          className="text-[7.5px] text-slate-400 hover:text-white underline shrink-0 cursor-pointer"
+                          title="Clear to prompt Google account picker every time"
+                        >
+                          Clear
+                        </button>
+                      ) : userEmail && userEmail !== "No Email" ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreferredGmailSender(userEmail);
+                            localStorage.setItem("preferred_gmail_sender", userEmail);
+                          }}
+                          className="text-[7.5px] text-primary/80 hover:text-primary underline shrink-0 cursor-pointer"
+                          title={`Use ${userEmail}`}
+                        >
+                          Use {userEmail}
+                        </button>
+                      ) : null}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 pt-0.5" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          window.open(
+                            "https://accounts.google.com/AccountChooser?service=mail&continue=https%3A%2F%2Fmail.google.com%2Fmail%2F",
+                            "_blank"
+                          );
+                        }}
+                        className="py-1.5 px-2.5 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/10 rounded text-[9px] font-medium transition-all cursor-pointer flex items-center gap-1 shrink-0"
+                        title="Open standard Google account selection window to choose or switch your active account"
+                      >
+                        <span>Select Account</span>
+                        <span className="text-[8px] text-slate-400">↗</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => launchEmailClient("gmail")}
+                        className="flex-1 py-1.5 px-3 bg-primary hover:bg-secondary text-slate-900 font-bold rounded text-[9px] transition-all cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
+                        title="Open pre-filled minimal composer popup with recipient, subject and body"
+                      >
+                        <Zap className="h-3 w-3" />
+                        <span>Prefilled Pop-up</span>
+                      </button>
+                    </div>
+                  </div>
 
                   <button
                     type="button"
@@ -1808,7 +1934,7 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                     <span className="text-xs font-semibold text-slate-200 group-hover/item:text-primary transition-colors">
                       Outlook Web (OWA)
                     </span>
-                    <span className="text-[9px] text-slate-455">
+                    <span className="text-[9px] text-slate-400">
                       Opens compose window in outlook.live.com
                     </span>
                   </button>
@@ -1823,7 +1949,7 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                     <span className="text-xs font-semibold text-slate-200 group-hover/item:text-primary transition-colors">
                       Yahoo Mail (Web)
                     </span>
-                    <span className="text-[9px] text-slate-455">
+                    <span className="text-[9px] text-slate-400">
                       Opens compose window in yahoo.com mail
                     </span>
                   </button>
