@@ -184,15 +184,16 @@ const Navigation: React.FC<NavigationProps> = ({ mode, setMode, activeProjectId,
           <button
             type="button"
             onClick={() => setMode('leaderboard')}
+            title="Leaderboard"
+            aria-label="Leaderboard"
             className={cn(
-              "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
+              "h-[30px] w-[30px] flex items-center justify-center rounded-lg border transition-all cursor-pointer shrink-0",
               mode === 'leaderboard'
                 ? "bg-amber-500/20 text-amber-400 border-amber-500/30"
                 : "bg-white/5 text-slate-300 border-white/10 hover:bg-white/10 hover:text-white"
             )}
           >
             <Trophy className="h-3.5 w-3.5" />
-            Leaderboard
           </button>
           {isAdmin && (
             <>

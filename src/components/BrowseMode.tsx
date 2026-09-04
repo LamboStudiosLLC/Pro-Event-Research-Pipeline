@@ -261,6 +261,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
   });
   const [sortBy, setSortBy] = useState<'default' | 'az' | 'attendance' | 'date'>('default');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [animatingClaims, setAnimatingClaims] = useState<Record<string, 'glow' | 'slide'>>({});
 
   const [browseSubTab, setBrowseSubTab] = useState<'discover' | 'manual' | 'import'>('discover');
   const [manualName, setManualName] = useState('');
@@ -471,6 +472,22 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
         console.error("Failed to unclaim lead:", err);
       }
     } else {
+      // If hideClaimedLeads is active, initiate the orange glow and slide-out animation sequence
+      const itemKey = normalizeName(item.eventName);
+      if (hideClaimedLeads) {
+        setAnimatingClaims(prev => ({ ...prev, [itemKey]: 'glow' }));
+        setTimeout(() => {
+          setAnimatingClaims(prev => ({ ...prev, [itemKey]: 'slide' }));
+        }, 320);
+        setTimeout(() => {
+          setAnimatingClaims(prev => {
+            const next = { ...prev };
+            delete next[itemKey];
+            return next;
+          });
+        }, 800);
+      }
+
       // Claim: add to research cue and company claimed_leads registry
       try {
         await addDoc(collection(db, 'users', user.uid, 'projects', targetProjectId, 'research_cue'), {
@@ -824,7 +841,9 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
 
   const displayedResults = results
     .filter(item => {
-      if (hideClaimedLeads && isLeadClaimed(item)) return false;
+      const itemKey = normalizeName(item.eventName);
+      const isAnimating = !!animatingClaims[itemKey];
+      if (hideClaimedLeads && isLeadClaimed(item) && !isAnimating) return false;
       if (searchType === 'event' && !isAttendanceInRange(item)) return false;
       return true;
     })
@@ -1756,11 +1775,6 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                 <BarChart3 className="h-3.5 w-3.5" />
                 Event Metrics Research
               </button>
-              {results.length > 0 && (
-                <div className="text-[10px] font-mono text-primary font-bold bg-primary/10 border border-primary/15 rounded-md px-2.5 py-1 select-none shrink-0">
-                  SHOWING LISTINGS {displayedResults.length}{hideClaimedLeads && displayedResults.length !== results.length ? ` / ${results.length}` : ''} ITEM(S) | PAGE {page}
-                </div>
-              )}
             </div>
           </div>
 
@@ -1870,6 +1884,8 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
             <div className="space-y-4 select-text">
               <div className="grid gap-3 select-text">
                 {displayedResults.map((item, idx) => {
+                  const itemKey = normalizeName(item.eventName);
+                  const claimAnim = animatingClaims[itemKey];
                   const isInCue = researchCue.some(c => c.eventName.toLowerCase() === item.eventName.toLowerCase());
                   const activeClaimedLeads = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl.claimedAt));
                   const claimedLeadMatch = activeClaimedLeads.find(cl => isLeadMatch(item, cl));
@@ -1882,25 +1898,61 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
 
                   return (
                     <motion.div 
-                      key={idx}
+                      key={item.eventName}
+                      layout
                       initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ delay: Math.min(idx * 0.05, 0.4) }}
+                      animate={
+                        claimAnim === 'glow'
+                          ? { 
+                              opacity: 1, 
+                              y: 0, 
+                              x: 0, 
+                              scale: 1.015,
+                              borderColor: 'rgba(249, 115, 22, 1)',
+                              boxShadow: '0 0 25px rgba(249, 115, 22, 0.65), inset 0 0 15px rgba(249, 115, 22, 0.15)',
+                              backgroundColor: 'rgba(249, 115, 22, 0.08)'
+                            }
+                          : claimAnim === 'slide'
+                          ? { 
+                              opacity: 0, 
+                              y: 0, 
+                              x: '115%', 
+                              scale: 0.96,
+                              borderColor: 'rgba(249, 115, 22, 0.8)',
+                              boxShadow: '0 0 20px rgba(249, 115, 22, 0.35)'
+                            }
+                          : { 
+                              opacity: 1, 
+                              y: 0, 
+                              x: 0, 
+                              scale: 1,
+                              boxShadow: '0 0 0px rgba(0, 0, 0, 0)'
+                            }
+                      }
+                      transition={
+                        claimAnim === 'slide'
+                          ? { duration: 0.45, ease: [0.32, 0.72, 0, 1] }
+                          : claimAnim === 'glow'
+                          ? { duration: 0.25, ease: 'easeOut' }
+                          : { delay: Math.min(idx * 0.05, 0.4) }
+                      }
                       className={cn(
-                        "p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 select-text transition-all",
-                        isRetired
-                          ? "bg-red-950/20 border-red-500/30 opacity-65 italic"
-                          : isClaimedByOthers
-                            ? "bg-zinc-950/40 border-orange-500/30 opacity-65 italic"
-                            : isInCue 
-                              ? "bg-primary/5 border-primary/20 hover:border-primary/25" 
-                              : "bg-zinc-950/20 border-white/15 hover:border-white/20"
+                        "p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 select-text transition-colors",
+                        claimAnim
+                          ? "border-orange-500 shadow-[0_0_25px_rgba(249,115,22,0.6)] ring-2 ring-orange-500/80 z-20"
+                          : isRetired
+                            ? "bg-red-950/20 border-red-500/30 opacity-65 italic"
+                            : isClaimedByOthers
+                              ? "bg-zinc-950/40 border-orange-500/30 opacity-65 italic"
+                              : isInCue 
+                                ? "bg-primary/5 border-primary/20 hover:border-primary/25" 
+                                : "bg-zinc-950/20 border-white/15 hover:border-white/20"
                       )}
                     >
                       <div className="space-y-1.5 flex-1 min-w-0 select-text">
                         <div className="flex items-center gap-2 flex-wrap select-text">
                           <h3 className={cn(
-                            "font-bold text-sm select-text truncate max-w-[300px] sm:max-w-md",
+                            "font-bold text-base select-text truncate max-w-[300px] sm:max-w-md",
                             isClaimedByOthers ? "text-slate-400 font-normal" : "text-white"
                           )}>{item.eventName}</h3>
                           
@@ -1922,11 +1974,13 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                               target="_blank" 
                               rel="noopener noreferrer"
                               referrerPolicy="no-referrer"
-                              className="text-primary hover:text-primary-dark transition-all flex items-center gap-0.5 text-[10px] font-mono select-none not-italic"
+                              className="group inline-flex items-center gap-1 text-[10px] font-mono select-none not-italic transition-all"
                               title={`Visit website for ${item.eventName}`}
                             >
-                              <span>{item.website.replace(/^https?:\/\/(www\.)?/, '').substring(0, 24)}{item.website.length > 24 ? '...' : ''}</span>
-                              <ExternalLink className="h-2.5 w-2.5" />
+                              <span className="text-orange-400 group-hover:text-orange-300 group-hover:underline transition-colors">
+                                {item.website.replace(/^https?:\/\/(www\.)?/, '').substring(0, 24)}{item.website.length > 24 ? '...' : ''}
+                              </span>
+                              <ExternalLink className="h-2.5 w-2.5 text-primary shrink-0 group-hover:text-cyan-300 transition-colors" />
                             </a>
                           )}
                         </div>
@@ -1934,36 +1988,32 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                         {/* Category, City, Date, and Attendance */}
                         <div className="flex items-center gap-2 text-xs font-medium text-slate-300 flex-wrap py-0.5">
                           {/* Category */}
-                          <div className="inline-flex items-center gap-1.5 text-slate-300">
-                            <Tag className="h-3 w-3 text-slate-400 shrink-0" />
-                            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Category:</span>
-                            <span className="text-slate-200 font-semibold">{sectorCat}</span>
+                          <div className="inline-flex items-center gap-1.5 text-slate-300" title="Category">
+                            <Tag className="h-3 w-3 text-primary/80 shrink-0" />
+                            <span className="text-slate-400 font-normal">{sectorCat}</span>
                           </div>
 
                           <span className="text-slate-600 select-none font-thin">|</span>
 
                           {/* City */}
-                          <div className="inline-flex items-center gap-1.5 text-slate-300">
-                            <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
-                            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">City:</span>
-                            <span className={cn("font-semibold", cityVal === 'N/A' ? "text-slate-500 italic font-normal" : "text-slate-200")}>{cityVal}</span>
+                          <div className="inline-flex items-center gap-1.5 text-slate-300" title="City">
+                            <MapPin className="h-3 w-3 text-primary/80 shrink-0" />
+                            <span className={cn(cityVal === 'N/A' ? "text-slate-500 italic font-normal" : "text-slate-400 font-normal")}>{cityVal}</span>
                           </div>
 
                           <span className="text-slate-600 select-none font-thin">|</span>
 
                           {/* Date */}
-                          <div className="inline-flex items-center gap-1.5 text-slate-300">
-                            <Calendar className="h-3 w-3 text-slate-400 shrink-0" />
-                            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Date:</span>
-                            <span className={cn("font-semibold", dateVal === 'N/A' ? "text-slate-500 italic font-normal" : "text-slate-200")}>{dateVal}</span>
+                          <div className="inline-flex items-center gap-1.5 text-slate-300" title="Date">
+                            <Calendar className="h-3 w-3 text-primary/80 shrink-0" />
+                            <span className={cn(dateVal === 'N/A' ? "text-slate-500 italic font-normal" : "text-slate-400 font-normal")}>{dateVal}</span>
                           </div>
 
                           <span className="text-slate-600 select-none font-thin">|</span>
 
                           {/* Attendance */}
-                          <div className="inline-flex items-center gap-1.5 text-slate-300">
+                          <div className="inline-flex items-center gap-1.5 text-slate-300" title="Attendance">
                             <Users className="h-3 w-3 text-primary/80 shrink-0" />
-                            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Attendance:</span>
                             {attendanceInfo.isEstimated ? (
                               <span className="text-primary/85 italic font-medium">({attendanceInfo.text})</span>
                             ) : (
@@ -1972,8 +2022,8 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                           </div>
                         </div>
 
-                        <p className={cn("text-xs select-text leading-relaxed font-medium", isClaimedByOthers ? "text-slate-400" : "text-slate-350")}>
-                          <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold block mb-0.5 not-italic">Focus & Services</span>
+                        <p className={cn("text-xs select-text leading-relaxed font-normal", isClaimedByOthers ? "text-slate-300" : "text-white")}>
+                          <span className="text-[10px] uppercase tracking-wider text-primary font-bold block mb-0.5 not-italic">Focus & Services</span>
                           {item.servicesOffered}
                         </p>
                       </div>
@@ -2000,12 +2050,19 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                             onClick={() => handleToggleCue(item)}
                             className={cn(
                               "px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer border select-none w-full sm:w-auto justify-center",
-                              isInCue
-                                ? "bg-primary/10 hover:bg-red-500/15 border-primary/25 text-primary hover:text-red-400 hover:border-red-500/30"
-                                : "bg-white/5 hover:bg-white/10 border-white/10 hover:border-white/15 text-slate-300 hover:text-white"
+                              claimAnim
+                                ? "bg-orange-500/20 border-orange-500/40 text-orange-400 shadow-md shadow-orange-500/20"
+                                : isInCue
+                                  ? "bg-primary/10 hover:bg-red-500/15 border-primary/25 text-primary hover:text-red-400 hover:border-red-500/30"
+                                  : "bg-white/5 hover:bg-white/10 border-white/10 hover:border-white/15 text-slate-300 hover:text-white"
                             )}
                           >
-                            {isInCue ? (
+                            {claimAnim ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 text-orange-400 animate-pulse" />
+                                <span>Filing to Cue...</span>
+                              </>
+                            ) : isInCue ? (
                               <>
                                 <Check className="h-3.5 w-3.5 text-primary" />
                                 <span>Claimed</span>
