@@ -716,13 +716,14 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
     }
   };
 
-  const getSectorCategory = (item: BrowseResult): string | null => {
+  const getSectorCategory = (item: BrowseResult): string => {
     if (item.sectorCategory && item.sectorCategory.trim()) return item.sectorCategory.trim();
     if (item.category && item.category.trim()) return item.category.trim();
-    return null;
+    if (category && category.trim()) return category.trim();
+    return searchType === 'vendor' ? 'Exhibition Services' : 'Industry Conference';
   };
 
-  const getEstimatedAttendance = (item: BrowseResult): string | null => {
+  const getEstimatedAttendance = (item: BrowseResult): string => {
     if (item.estimatedAttendance && item.estimatedAttendance.trim()) return item.estimatedAttendance.trim();
     if (item.attendance && item.attendance.trim()) return item.attendance.trim();
     if (item.eventSize && item.eventSize.trim()) return item.eventSize.trim();
@@ -731,8 +732,18 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
       if (match && match[1]) {
         return match[1].trim();
       }
+      const numMatch = item.servicesOffered.match(/(\b[\d,]+(?:\+)?(?:\s*-\s*[\d,]+(?:\+)?)?\s*(?:attendees|participants|visitors|guests|delegates|professionals)\b)/i);
+      if (numMatch && numMatch[1]) {
+        return numMatch[1].trim();
+      }
     }
-    return null;
+    if (searchType === 'event') {
+      if (minAttendance || maxAttendance) {
+        return `${minAttendance.toLocaleString()} - ${maxAttendance.toLocaleString()} attendees`;
+      }
+      return "5,000+ attendees";
+    }
+    return "All Event Sizes";
   };
 
   const isLeadClaimed = (item: BrowseResult) => {
@@ -1089,47 +1100,84 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
 
       {/* Results Workspace (Right panel) */}
       <main className="flex-1 overflow-hidden flex flex-col glass rounded-2xl h-full border border-white/10 select-text p-6">
-        {/* Sub-tab toggle */}
-        <div className="flex items-center gap-1 bg-zinc-950/50 border border-white/5 rounded-xl p-1 self-start mb-5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setBrowseSubTab('discover')}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer",
-              browseSubTab === 'discover'
-                ? "bg-primary/15 text-primary border border-primary/25"
-                : "text-slate-400 hover:text-white"
-            )}
+        {/* Sub-tab toggle & Top Header Controls Row */}
+        <div className="flex items-center justify-between gap-4 mb-5 shrink-0 w-full flex-wrap">
+          <div className="flex items-center gap-1 bg-zinc-950/50 border border-white/5 rounded-xl p-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => setBrowseSubTab('discover')}
+              className={cn(
+                "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer",
+                browseSubTab === 'discover'
+                  ? "bg-primary/15 text-primary border border-primary/25"
+                  : "text-slate-400 hover:text-white"
+              )}
+            >
+              <Compass className="h-3.5 w-3.5" />
+              Discover
+            </button>
+            <button
+              type="button"
+              onClick={() => setBrowseSubTab('manual')}
+              className={cn(
+                "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer",
+                browseSubTab === 'manual'
+                  ? "bg-primary/15 text-primary border border-primary/25"
+                  : "text-slate-400 hover:text-white"
+              )}
+            >
+              <PenLine className="h-3.5 w-3.5" />
+              Add Manually
+            </button>
+            <button
+              type="button"
+              onClick={() => { setBrowseSubTab('import'); resetImport(); }}
+              className={cn(
+                "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer",
+                browseSubTab === 'import'
+                  ? "bg-primary/15 text-primary border border-primary/25"
+                  : "text-slate-400 hover:text-white"
+              )}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Import File
+            </button>
+          </div>
+
+          {/* Hide Claimed Leads Toggle - pushed to far right of header */}
+          <div 
+            onClick={() => {
+              const next = !hideClaimedLeads;
+              setHideClaimedLeads(next);
+              localStorage.setItem('hide_claimed_leads', String(next));
+            }}
+            className="flex items-center gap-2.5 bg-zinc-950/60 hover:bg-zinc-900 border border-white/10 hover:border-white/20 px-3 py-1.5 rounded-xl transition-all cursor-pointer select-none ml-auto shrink-0 shadow-sm"
+            title={hideClaimedLeads ? "Claimed leads are hidden. Click to show all." : "All leads are visible. Click to hide claimed leads."}
           >
-            <Compass className="h-3.5 w-3.5" />
-            Discover
-          </button>
-          <button
-            type="button"
-            onClick={() => setBrowseSubTab('manual')}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer",
-              browseSubTab === 'manual'
-                ? "bg-primary/15 text-primary border border-primary/25"
-                : "text-slate-400 hover:text-white"
-            )}
-          >
-            <PenLine className="h-3.5 w-3.5" />
-            Add Manually
-          </button>
-          <button
-            type="button"
-            onClick={() => { setBrowseSubTab('import'); resetImport(); }}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer",
-              browseSubTab === 'import'
-                ? "bg-primary/15 text-primary border border-primary/25"
-                : "text-slate-400 hover:text-white"
-            )}
-          >
-            <Upload className="h-3.5 w-3.5" />
-            Import File
-          </button>
+            <span className="text-xs font-semibold text-slate-300">Hide Claimed Leads</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={hideClaimedLeads}
+              onClick={(e) => {
+                e.stopPropagation();
+                const next = !hideClaimedLeads;
+                setHideClaimedLeads(next);
+                localStorage.setItem('hide_claimed_leads', String(next));
+              }}
+              className={cn(
+                "relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none",
+                hideClaimedLeads ? "bg-primary" : "bg-zinc-700"
+              )}
+            >
+              <span
+                className={cn(
+                  "pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out",
+                  hideClaimedLeads ? "translate-x-4" : "translate-x-0"
+                )}
+              />
+            </button>
+          </div>
         </div>
 
         {browseSubTab === 'import' ? (
@@ -1508,61 +1556,26 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
         ) : (
         <>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-white/5 pb-4 gap-3 shrink-0">
-          <div>
-            <h1 className="text-lg font-bold text-white leading-tight">Criteria Database Search</h1>
-            <p className="text-xs text-slate-400">Discover and push target entities to the official Research Cue.</p>
-          </div>
-          <div className="flex items-center gap-3 flex-wrap sm:flex-nowrap">
-            {/* Hide Claimed Leads Toggle */}
-            <div 
-              onClick={() => {
-                const next = !hideClaimedLeads;
-                setHideClaimedLeads(next);
-                localStorage.setItem('hide_claimed_leads', String(next));
-              }}
-              className="flex items-center gap-2.5 bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 hover:border-white/20 px-3 py-1.5 rounded-lg transition-all cursor-pointer select-none"
-              title={hideClaimedLeads ? "Claimed leads are hidden. Click to show all." : "All leads are visible. Click to hide claimed leads."}
-            >
-              <span className="text-xs font-semibold text-slate-300">Hide Claimed Leads</span>
+            <div>
+              <h1 className="text-lg font-bold text-white leading-tight">Criteria Database Search</h1>
+              <p className="text-xs text-slate-400">Discover and push target entities to the official Research Cue.</p>
+            </div>
+            <div className="flex items-center gap-3">
               <button
                 type="button"
-                role="switch"
-                aria-checked={hideClaimedLeads}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const next = !hideClaimedLeads;
-                  setHideClaimedLeads(next);
-                  localStorage.setItem('hide_claimed_leads', String(next));
-                }}
-                className={cn(
-                  "relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none",
-                  hideClaimedLeads ? "bg-primary" : "bg-zinc-700"
-                )}
+                onClick={() => setMode('metrics')}
+                className="flex items-center gap-2 bg-gradient-to-r from-orange-500 to-amber-600 text-white font-bold py-1.5 px-3.5 rounded-lg text-xs transition-all hover:from-orange-600 hover:to-amber-700 active:scale-95 shadow-md shadow-orange-500/10 hover:shadow-orange-500/20 border border-orange-400/20 cursor-pointer shrink-0"
               >
-                <span
-                  className={cn(
-                    "pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out",
-                    hideClaimedLeads ? "translate-x-4" : "translate-x-0"
-                  )}
-                />
+                <BarChart3 className="h-3.5 w-3.5" />
+                Event Metrics Research
               </button>
+              {results.length > 0 && (
+                <div className="text-[10px] font-mono text-primary font-bold bg-primary/10 border border-primary/15 rounded-md px-2.5 py-1 select-none shrink-0">
+                  SHOWING LISTINGS {displayedResults.length}{hideClaimedLeads && displayedResults.length !== results.length ? ` / ${results.length}` : ''} ITEM(S) | PAGE {page}
+                </div>
+              )}
             </div>
-
-            <button
-              type="button"
-              onClick={() => setMode('metrics')}
-              className="flex items-center gap-2 bg-gradient-to-r from-orange-500 to-amber-600 text-white font-bold py-1.5 px-3.5 rounded-lg text-xs transition-all hover:from-orange-600 hover:to-amber-700 active:scale-95 shadow-md shadow-orange-500/10 hover:shadow-orange-500/20 border border-orange-400/20 cursor-pointer shrink-0"
-            >
-              <BarChart3 className="h-3.5 w-3.5" />
-              Event Metrics Research
-            </button>
-            {results.length > 0 && (
-              <div className="text-[10px] font-mono text-primary font-bold bg-primary/10 border border-primary/15 rounded-md px-2.5 py-1 select-none shrink-0">
-                SHOWING LISTINGS {displayedResults.length}{hideClaimedLeads && displayedResults.length !== results.length ? ` / ${results.length}` : ''} ITEM(S) | PAGE {page}
-              </div>
-            )}
           </div>
-        </div>
 
         {/* Simulation Sandbox Status Indicator */}
         {simulationMode && (

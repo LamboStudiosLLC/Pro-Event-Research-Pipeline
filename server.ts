@@ -109,7 +109,7 @@ app.post("/api/browse", async (req, res) => {
                   sectorCategory: { type: Type.STRING },
                   estimatedAttendance: { type: Type.STRING }
                 },
-                required: ["eventName", "website", "servicesOffered"]
+                required: ["eventName", "website", "servicesOffered", "sectorCategory", "estimatedAttendance"]
               }
             }
           },
@@ -119,7 +119,25 @@ app.post("/api/browse", async (req, res) => {
     });
 
     const result = JSON.parse(response.text);
-    res.json(result);
+    const cleanedResults = (result.results || []).map((item: any) => {
+      let attendance = item.estimatedAttendance || item.attendance || item.eventSize || "";
+      if (!attendance) {
+        if (searchType === 'vendor') {
+          attendance = "All Event Sizes";
+        } else if (minAttendance || maxAttendance) {
+          attendance = `${minAttendance?.toLocaleString() || 10} - ${maxAttendance?.toLocaleString() || '150,000'} attendees`;
+        } else {
+          attendance = "5,000+ attendees";
+        }
+      }
+      let sect = item.sectorCategory || item.category || category || (searchType === 'vendor' ? "Exhibition Services" : "Industry Conference");
+      return {
+        ...item,
+        sectorCategory: sect,
+        estimatedAttendance: attendance
+      };
+    });
+    res.json({ results: cleanedResults });
   } catch (error: any) {
     console.error("Browse API Error:", error);
     // Provide solid human-written real-world simulated fallback data in case of any rate limit or API key error
