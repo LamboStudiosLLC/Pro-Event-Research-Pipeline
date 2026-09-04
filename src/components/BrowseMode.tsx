@@ -46,10 +46,15 @@ interface BrowseResult {
   website: string;
   servicesOffered: string;
   sectorCategory?: string;
+  city?: string;
+  eventDate?: string;
+  date?: string;
+  location?: string;
   estimatedAttendance?: string;
   category?: string;
   attendance?: string;
   eventSize?: string;
+  isAttendanceEstimated?: boolean;
   isSandbox?: boolean;
 }
 
@@ -254,6 +259,8 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
     const stored = localStorage.getItem('hide_claimed_leads');
     return stored !== null ? stored === 'true' : true;
   });
+  const [sortBy, setSortBy] = useState<'default' | 'az' | 'attendance' | 'date'>('default');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
   const [browseSubTab, setBrowseSubTab] = useState<'discover' | 'manual' | 'import'>('discover');
   const [manualName, setManualName] = useState('');
@@ -324,36 +331,38 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
           const svcLabel = servicesOffered ? ` supporting ${servicesOffered}` : "";
           const locLabel = location ? ` in ${location}` : "";
           mockResults = [
-            { eventName: "Elite Expo Designs", website: "https://www.freeman.com", servicesOffered: `Premier event vendor${catLabel}${svcLabel}${locLabel}. Specialized in custom structural booths, high-end projection scaling, and regional compliance.`, sectorCategory: category || "Exhibit Build & Fabrication", estimatedAttendance: "Large-Scale (10,000+)" },
-            { eventName: "Apex Production Group", website: "https://www.ges.com", servicesOffered: `Full-service event agency${locLabel} specializing in industrial tradeshows, interactive digital overlays, and premium staging.`, sectorCategory: category || "Audio-Visual Production", estimatedAttendance: "5,000 - 50,000" },
-            { eventName: "Vanguard Event Logistics", website: "https://www.hargroveinc.com", servicesOffered: `Global transport, modular structures, and fast-track custom fabrication layouts${catLabel}${locLabel}.`, sectorCategory: category || "Event Logistics & Freight", estimatedAttendance: "All Event Sizes" },
-            { eventName: "NextGen Event Tech", website: "https://www.skyline.com", servicesOffered: `Advanced event tech, custom lightboxes, mobile tracking hubs, and immersive high-fidelity sound layouts${svcLabel}.`, sectorCategory: category || "Event Technology & Software", estimatedAttendance: "2,000 - 25,000" },
-            { eventName: "Beacon Staffing Solutions", website: "https://www.shepardes.com", servicesOffered: `Qualified brand ambassadors, technical production supervisors, and hosts${locLabel} for custom sectors.`, sectorCategory: category || "Event Staffing & Security", estimatedAttendance: "1,000 - 50,000" },
-            { eventName: "Stellar Creative Spaces", website: "https://www.czarnowski.com", servicesOffered: `Award-winning brand architecture, pop-up structures, and immersive spatial experience setups.`, sectorCategory: category || "Brand Architecture & Design", estimatedAttendance: "5,000 - 75,000" },
-            { eventName: "Matrix AV & Lighting", website: "https://www.wearesparks.com", servicesOffered: `Professional video scaling, audio engineering, smart lighting rigs, and dynamic projection mapping.`, sectorCategory: category || "Lighting & Sound Engineering", estimatedAttendance: "3,000 - 30,000" },
-            { eventName: "Infinity Exhibitor Hub", website: "https://www.derse.com", servicesOffered: `Convenient modular displays, fabric backdrops, signage printing, and physical logistics setup.`, sectorCategory: category || "Modular Displays & Print", estimatedAttendance: "All Event Sizes" },
-            { eventName: "Nexus Brand Activations", website: "https://www.impact-xm.com", servicesOffered: `Experiential product launches, luxury goods display design, and corporate presentations support.`, sectorCategory: category || "Experiential Activations", estimatedAttendance: "500 - 15,000" },
-            { eventName: "SafeGuard Compliance", website: "https://www.nimlok.com", servicesOffered: `Workplace and venue safety advisors, health compliance officers, and electrical verification experts.`, sectorCategory: category || "Safety & Compliance", estimatedAttendance: "All Event Sizes" }
+            { eventName: "Elite Expo Designs", website: "https://www.freeman.com", servicesOffered: `Premier event vendor${catLabel}${svcLabel}${locLabel}. Specialized in custom structural booths, high-end projection scaling, and regional compliance.`, sectorCategory: category || "Exhibit Build & Fabrication", city: location || "Dallas, TX", eventDate: "Year-Round", estimatedAttendance: "Large-Scale (10,000+)", isAttendanceEstimated: true },
+            { eventName: "Apex Production Group", website: "https://www.ges.com", servicesOffered: `Full-service event agency${locLabel} specializing in industrial tradeshows, interactive digital overlays, and premium staging.`, sectorCategory: category || "Audio-Visual Production", city: location || "Las Vegas, NV", eventDate: "Year-Round", estimatedAttendance: "5,000 - 50,000", isAttendanceEstimated: true },
+            { eventName: "Vanguard Event Logistics", website: "https://www.hargroveinc.com", servicesOffered: `Global transport, modular structures, and fast-track custom fabrication layouts${catLabel}${locLabel}.`, sectorCategory: category || "Event Logistics & Freight", city: location || "Lanham, MD", eventDate: "Year-Round", estimatedAttendance: "All Event Sizes", isAttendanceEstimated: true },
+            { eventName: "NextGen Event Tech", website: "https://www.skyline.com", servicesOffered: `Advanced event tech, custom lightboxes, mobile tracking hubs, and immersive high-fidelity sound layouts${svcLabel}.`, sectorCategory: category || "Event Technology & Software", city: location || "Eagan, MN", eventDate: "Year-Round", estimatedAttendance: "2,000 - 25,000", isAttendanceEstimated: true },
+            { eventName: "Beacon Staffing Solutions", website: "https://www.shepardes.com", servicesOffered: `Qualified brand ambassadors, technical production supervisors, and hosts${locLabel} for custom sectors.`, sectorCategory: category || "Event Staffing & Security", city: location || "Atlanta, GA", eventDate: "Year-Round", estimatedAttendance: "1,000 - 50,000", isAttendanceEstimated: true },
+            { eventName: "Stellar Creative Spaces", website: "https://www.czarnowski.com", servicesOffered: `Award-winning brand architecture, pop-up structures, and immersive spatial experience setups.`, sectorCategory: category || "Brand Architecture & Design", city: location || "Chicago, IL", eventDate: "Year-Round", estimatedAttendance: "5,000 - 75,000", isAttendanceEstimated: true },
+            { eventName: "Matrix AV & Lighting", website: "https://www.wearesparks.com", servicesOffered: `Professional video scaling, audio engineering, smart lighting rigs, and dynamic projection mapping.`, sectorCategory: category || "Lighting & Sound Engineering", city: location || "Philadelphia, PA", eventDate: "Year-Round", estimatedAttendance: "3,000 - 30,000", isAttendanceEstimated: true },
+            { eventName: "Infinity Exhibitor Hub", website: "https://www.derse.com", servicesOffered: `Convenient modular displays, fabric backdrops, signage printing, and physical logistics setup.`, sectorCategory: category || "Modular Displays & Print", city: location || "Milwaukee, WI", eventDate: "Year-Round", estimatedAttendance: "All Event Sizes", isAttendanceEstimated: true },
+            { eventName: "Nexus Brand Activations", website: "https://www.impact-xm.com", servicesOffered: `Experiential product launches, luxury goods display design, and corporate presentations support.`, sectorCategory: category || "Experiential Activations", city: location || "Dayton, NJ", eventDate: "Year-Round", estimatedAttendance: "500 - 15,000", isAttendanceEstimated: true },
+            { eventName: "SafeGuard Compliance", website: "https://www.nimlok.com", servicesOffered: `Workplace and venue safety advisors, health compliance officers, and electrical verification experts.`, sectorCategory: category || "Safety & Compliance", city: location || "Woodridge, IL", eventDate: "Year-Round", estimatedAttendance: "All Event Sizes", isAttendanceEstimated: true }
           ];
         } else {
           const catLabel = category ? ` (${category})` : "";
           const typeLabel = eventType ? eventType : "Convention";
           const locLabel = location ? ` at ${location}` : " Event Hub";
+          const defaultEventCity = location || "Las Vegas, NV";
+          const defaultEventDate = (startDate && endDate) ? `${startDate} - ${endDate}` : (startDate || endDate || "Fall 2026");
           const attRange = `${minAttendance.toLocaleString()} - ${maxAttendance.toLocaleString()} attendees`;
           const attLabel = `Target attendance: ${attRange}`;
           const dateDesc = (startDate || endDate) ? `Scheduled for ${startDate || 'soon'} to ${endDate || 'future'}` : "Annual Meeting";
           
           mockResults = [
-            { eventName: `Global Tech & ${typeLabel}${catLabel}`, website: "https://www.ces.tech", servicesOffered: `Keynote innovation, expert speaker panels, deep dive research labs, and B2B matchmaking. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Technology & Electronics", estimatedAttendance: attRange },
-            { eventName: `National Sector Summit ${typeLabel}`, website: "https://www.rsaconference.com", servicesOffered: `Regional focus, trade exhibition aisles, technology previews, and collaborative partner networks. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Cybersecurity & IT", estimatedAttendance: attRange },
-            { eventName: `Industry Leadership Forum`, website: "https://aws.amazon.com/reinvent/", servicesOffered: `Executive networking dinners, corporate strategy workshops, venture presentation opportunities. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Cloud & Enterprise Software", estimatedAttendance: attRange },
-            { eventName: `International Tradeshow Expo`, website: "https://www.sxsw.com", servicesOffered: `Consumer displays, hands-on product demonstrations, global product launches, and press galas. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Media, Music & Culture", estimatedAttendance: attRange },
-            { eventName: `Next-Gen Innovation Pavilion`, website: "https://www.mwcbarcelona.com", servicesOffered: `Startup showcase arenas, interactive gaming/tech zone, public demonstration stages. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Telecommunications & Mobile", estimatedAttendance: attRange },
-            { eventName: `Pioneer Development Congress`, website: "https://www.gartner.com", servicesOffered: `Technical bootcamps, developer sandboxes, hackathon arenas, and product architect consultations. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Software Engineering", estimatedAttendance: attRange },
-            { eventName: `Synergy Corporate Tradeshow`, website: "https://www.salesforce.com/dreamforce/", servicesOffered: `Sales pipeline coaching, lead generation hubs, brand activations, and modular supplier layouts. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "CRM & Sales Enterprise", estimatedAttendance: attRange },
-            { eventName: `Alliance Annual Workshop`, website: "https://www.inbound.com", servicesOffered: `Peer-to-peer mentoring groups, interactive hands-on skill workshops, and certifications. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Marketing & Customer Growth", estimatedAttendance: attRange },
-            { eventName: `Apex Commerce & Tradeshow`, website: "https://www.shopify.com", servicesOffered: `Retail strategy summits, e-commerce integration hubs, logistics optimization roundtables. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Retail & E-Commerce", estimatedAttendance: attRange },
-            { eventName: `Horizon Climate & Resource Expo`, website: "https://www.epa.gov", servicesOffered: `Sustainability focus workshops, green technology showcases, and environmental policy panels. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Energy & Environment", estimatedAttendance: attRange }
+            { eventName: `Global Tech & ${typeLabel}${catLabel}`, website: "https://www.ces.tech", servicesOffered: `Keynote innovation, expert speaker panels, deep dive research labs, and B2B matchmaking. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Technology & Electronics", city: defaultEventCity, eventDate: defaultEventDate, estimatedAttendance: "115,000", isAttendanceEstimated: false },
+            { eventName: `National Sector Summit ${typeLabel}`, website: "https://www.rsaconference.com", servicesOffered: `Regional focus, trade exhibition aisles, technology previews, and collaborative partner networks. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Cybersecurity & IT", city: location || "San Francisco, CA", eventDate: defaultEventDate, estimatedAttendance: "45,000", isAttendanceEstimated: false },
+            { eventName: `Industry Leadership Forum`, website: "https://aws.amazon.com/reinvent/", servicesOffered: `Executive networking dinners, corporate strategy workshops, venture presentation opportunities. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Cloud & Enterprise Software", city: location || "Las Vegas, NV", eventDate: defaultEventDate, estimatedAttendance: "65,000", isAttendanceEstimated: false },
+            { eventName: `International Tradeshow Expo`, website: "https://www.sxsw.com", servicesOffered: `Consumer displays, hands-on product demonstrations, global product launches, and press galas. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Media, Music & Culture", city: location || "Austin, TX", eventDate: defaultEventDate, estimatedAttendance: "70,000", isAttendanceEstimated: false },
+            { eventName: `Next-Gen Innovation Pavilion`, website: "https://www.mwcbarcelona.com", servicesOffered: `Startup showcase arenas, interactive gaming/tech zone, public demonstration stages. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Telecommunications & Mobile", city: location || "Barcelona, Spain", eventDate: defaultEventDate, estimatedAttendance: "88,000", isAttendanceEstimated: false },
+            { eventName: `Pioneer Development Congress`, website: "https://www.gartner.com", servicesOffered: `Technical bootcamps, developer sandboxes, hackathon arenas, and product architect consultations. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Software Engineering", city: location || "Orlando, FL", eventDate: defaultEventDate, estimatedAttendance: "9,000", isAttendanceEstimated: false },
+            { eventName: `Synergy Corporate Tradeshow`, website: "https://www.salesforce.com/dreamforce/", servicesOffered: `Sales pipeline coaching, lead generation hubs, brand activations, and modular supplier layouts. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "CRM & Sales Enterprise", city: location || "San Francisco, CA", eventDate: defaultEventDate, estimatedAttendance: "40,000", isAttendanceEstimated: false },
+            { eventName: `Alliance Annual Workshop`, website: "https://www.inbound.com", servicesOffered: `Peer-to-peer mentoring groups, interactive hands-on skill workshops, and certifications. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Marketing & Customer Growth", city: location || "Boston, MA", eventDate: defaultEventDate, estimatedAttendance: "11,000", isAttendanceEstimated: false },
+            { eventName: `Apex Commerce & Tradeshow`, website: "https://www.shopify.com", servicesOffered: `Retail strategy summits, e-commerce integration hubs, logistics optimization roundtables. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Retail & E-Commerce", city: location || "New York, NY", eventDate: defaultEventDate, estimatedAttendance: "18,000", isAttendanceEstimated: false },
+            { eventName: `Horizon Climate & Resource Expo`, website: "https://www.epa.gov", servicesOffered: `Sustainability focus workshops, green technology showcases, and environmental policy panels. ${attLabel}. ${dateDesc}${locLabel}.`, sectorCategory: category || "Energy & Environment", city: location || "Denver, CO", eventDate: defaultEventDate, estimatedAttendance: "12,500", isAttendanceEstimated: false }
           ];
         }
 
@@ -723,27 +732,87 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
     return searchType === 'vendor' ? 'Exhibition Services' : 'Industry Conference';
   };
 
-  const getEstimatedAttendance = (item: BrowseResult): string => {
-    if (item.estimatedAttendance && item.estimatedAttendance.trim()) return item.estimatedAttendance.trim();
-    if (item.attendance && item.attendance.trim()) return item.attendance.trim();
-    if (item.eventSize && item.eventSize.trim()) return item.eventSize.trim();
+  const getCity = (item: BrowseResult): string => {
+    if (item.city && item.city.trim() && item.city.trim().toLowerCase() !== 'n/a') return item.city.trim();
+    if (item.location && item.location.trim() && item.location.trim().toLowerCase() !== 'n/a') return item.location.trim();
+    if (location && location.trim()) return location.trim();
+    return "N/A";
+  };
+
+  const getEventDate = (item: BrowseResult): string => {
+    if (item.eventDate && item.eventDate.trim() && item.eventDate.trim().toLowerCase() !== 'n/a') return item.eventDate.trim();
+    if (item.date && item.date.trim() && item.date.trim().toLowerCase() !== 'n/a') return item.date.trim();
+    if (startDate && endDate) return `${startDate} - ${endDate}`;
+    if (startDate || endDate) return startDate || endDate;
+    if (dateRange && dateRange.trim()) return dateRange.trim();
+    return "N/A";
+  };
+
+  const parseAttendanceNumber = (val: string | undefined): number | null => {
+    if (!val) return null;
+    const clean = val.replace(/,/g, '');
+    const rangeMatch = clean.match(/(\d+)\s*[-–to]\s*(\d+)/i);
+    if (rangeMatch) {
+      return Math.round((parseInt(rangeMatch[1], 10) + parseInt(rangeMatch[2], 10)) / 2);
+    }
+    const kMatch = clean.match(/(\d+(?:\.\d+)?)\s*k\b/i);
+    if (kMatch) {
+      return Math.round(parseFloat(kMatch[1]) * 1000);
+    }
+    const numMatch = clean.match(/(\d+)/);
+    if (numMatch) {
+      return parseInt(numMatch[1], 10);
+    }
+    return null;
+  };
+
+  const getAttendanceInfo = (item: BrowseResult): { text: string; isEstimated: boolean; numberVal: number | null } => {
+    if (item.estimatedAttendance && item.estimatedAttendance.trim()) {
+      const raw = item.estimatedAttendance.trim();
+      const num = parseAttendanceNumber(raw);
+      const clean = raw.replace(/^\((.*)\)$/, '$1').trim();
+      const isEst = item.isAttendanceEstimated === true || clean.toLowerCase().includes('estimate') || clean.toLowerCase().includes('approx') || clean.startsWith('~');
+      return { text: clean, isEstimated: isEst, numberVal: num };
+    }
+    if (item.attendance && item.attendance.trim()) {
+      const raw = item.attendance.trim();
+      const num = parseAttendanceNumber(raw);
+      const clean = raw.replace(/^\((.*)\)$/, '$1').trim();
+      return { text: clean, isEstimated: item.isAttendanceEstimated === true, numberVal: num };
+    }
+    if (item.eventSize && item.eventSize.trim()) {
+      const raw = item.eventSize.trim();
+      const num = parseAttendanceNumber(raw);
+      const clean = raw.replace(/^\((.*)\)$/, '$1').trim();
+      return { text: clean, isEstimated: true, numberVal: num };
+    }
     if (item.servicesOffered) {
       const match = item.servicesOffered.match(/(?:target\s+)?attendance(?:\s*size)?:\s*([^.]+?)(?:\.|$)/i);
       if (match && match[1]) {
-        return match[1].trim();
+        const text = match[1].trim().replace(/^\((.*)\)$/, '$1');
+        return { text, isEstimated: false, numberVal: parseAttendanceNumber(text) };
       }
       const numMatch = item.servicesOffered.match(/(\b[\d,]+(?:\+)?(?:\s*-\s*[\d,]+(?:\+)?)?\s*(?:attendees|participants|visitors|guests|delegates|professionals)\b)/i);
       if (numMatch && numMatch[1]) {
-        return numMatch[1].trim();
+        const text = numMatch[1].trim();
+        return { text, isEstimated: false, numberVal: parseAttendanceNumber(text) };
       }
     }
     if (searchType === 'event') {
       if (minAttendance || maxAttendance) {
-        return `${minAttendance.toLocaleString()} - ${maxAttendance.toLocaleString()} attendees`;
+        const text = `${minAttendance.toLocaleString()} - ${maxAttendance.toLocaleString()} attendees`;
+        return { text, isEstimated: true, numberVal: Math.round((minAttendance + maxAttendance) / 2) };
       }
-      return "5,000+ attendees";
+      return { text: "5,000+ attendees", isEstimated: true, numberVal: 5000 };
     }
-    return "All Event Sizes";
+    return { text: "All Event Sizes", isEstimated: true, numberVal: null };
+  };
+
+  const isAttendanceInRange = (item: BrowseResult): boolean => {
+    if (searchType !== 'event') return true;
+    const info = getAttendanceInfo(item);
+    if (info.numberVal === null) return true;
+    return info.numberVal >= minAttendance && info.numberVal <= maxAttendance;
   };
 
   const isLeadClaimed = (item: BrowseResult) => {
@@ -753,9 +822,31 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
     return isInCue || !!claimedLeadMatch;
   };
 
-  const displayedResults = hideClaimedLeads
-    ? results.filter(item => !isLeadClaimed(item))
-    : results;
+  const displayedResults = results
+    .filter(item => {
+      if (hideClaimedLeads && isLeadClaimed(item)) return false;
+      if (searchType === 'event' && !isAttendanceInRange(item)) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'az') {
+        const cmp = a.eventName.localeCompare(b.eventName);
+        return sortOrder === 'asc' ? cmp : -cmp;
+      }
+      if (sortBy === 'attendance') {
+        const numA = getAttendanceInfo(a).numberVal ?? 0;
+        const numB = getAttendanceInfo(b).numberVal ?? 0;
+        return sortOrder === 'asc' ? numA - numB : numB - numA;
+      }
+      if (sortBy === 'date') {
+        const dateStrA = getEventDate(a);
+        const dateStrB = getEventDate(b);
+        const dateA = dateStrA === 'N/A' ? (sortOrder === 'asc' ? 9999999999999 : -1) : (Date.parse(dateStrA) || 0);
+        const dateB = dateStrB === 'N/A' ? (sortOrder === 'asc' ? 9999999999999 : -1) : (Date.parse(dateStrB) || 0);
+        return sortOrder === 'asc' ? dateA - dateB : dateB - dateA;
+      }
+      return 0;
+    });
 
   return (
     <div className="flex flex-col md:flex-row flex-1 overflow-hidden h-full gap-6 select-text">
@@ -1559,6 +1650,102 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
             <div>
               <h1 className="text-lg font-bold text-white leading-tight">Criteria Database Search</h1>
               <p className="text-xs text-slate-400">Discover and push target entities to the official Research Cue.</p>
+
+              {/* Sort Filter Controls */}
+              <div className="flex items-center gap-1.5 mt-2.5 flex-wrap select-none">
+                <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider mr-1">Sort:</span>
+                
+                {/* Default */}
+                <button
+                  type="button"
+                  onClick={() => setSortBy('default')}
+                  className={cn(
+                    "px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer border",
+                    sortBy === 'default'
+                      ? "bg-primary/15 text-primary border-primary/30"
+                      : "bg-white/[0.03] hover:bg-white/[0.08] text-slate-400 hover:text-slate-200 border-white/5"
+                  )}
+                >
+                  Default
+                </button>
+
+                {/* A-Z */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (sortBy === 'az') {
+                      setSortOrder(prev => prev === 'asc' ? 'desc' : 'asc');
+                    } else {
+                      setSortBy('az');
+                      setSortOrder('asc');
+                    }
+                  }}
+                  className={cn(
+                    "flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer border",
+                    sortBy === 'az'
+                      ? "bg-primary/15 text-primary border-primary/30"
+                      : "bg-white/[0.03] hover:bg-white/[0.08] text-slate-400 hover:text-slate-200 border-white/5"
+                  )}
+                  title="Sort alphabetically A-Z / Z-A"
+                >
+                  <span>{sortBy === 'az' && sortOrder === 'desc' ? "Z-A" : "A-Z"}</span>
+                  {sortBy === 'az' && (
+                    <span className="text-[9px]">{sortOrder === 'asc' ? "▲" : "▼"}</span>
+                  )}
+                </button>
+
+                {/* Attendance */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (sortBy === 'attendance') {
+                      setSortOrder(prev => prev === 'asc' ? 'desc' : 'asc');
+                    } else {
+                      setSortBy('attendance');
+                      setSortOrder('desc');
+                    }
+                  }}
+                  className={cn(
+                    "flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer border",
+                    sortBy === 'attendance'
+                      ? "bg-primary/15 text-primary border-primary/30"
+                      : "bg-white/[0.03] hover:bg-white/[0.08] text-slate-400 hover:text-slate-200 border-white/5"
+                  )}
+                  title="Sort by Attendance Size"
+                >
+                  <Users className="h-3 w-3" />
+                  <span>Attendance</span>
+                  {sortBy === 'attendance' && (
+                    <span className="text-[9px]">{sortOrder === 'desc' ? "▼ High" : "▲ Low"}</span>
+                  )}
+                </button>
+
+                {/* Date */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (sortBy === 'date') {
+                      setSortOrder(prev => prev === 'asc' ? 'desc' : 'asc');
+                    } else {
+                      setSortBy('date');
+                      setSortOrder('asc');
+                    }
+                  }}
+                  className={cn(
+                    "flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer border",
+                    sortBy === 'date'
+                      ? "bg-primary/15 text-primary border-primary/30"
+                      : "bg-white/[0.03] hover:bg-white/[0.08] text-slate-400 hover:text-slate-200 border-white/5"
+                  )}
+                  title="Sort by Event Date"
+                >
+                  <Calendar className="h-3 w-3" />
+                  <span>Date</span>
+                  {sortBy === 'date' && (
+                    <span className="text-[9px]">{sortOrder === 'asc' ? "▲ Soonest" : "▼ Latest"}</span>
+                  )}
+                </button>
+              </div>
             </div>
             <div className="flex items-center gap-3">
               <button
@@ -1650,20 +1837,34 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
               <div className="h-12 w-12 rounded-full bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-orange-400 mb-3">
                 <ShieldAlert className="h-6 w-6" />
               </div>
-              <h3 className="text-base font-bold text-white mb-1">All {results.length} Result{results.length === 1 ? '' : 's'} on this Page Are Claimed</h3>
+              <h3 className="text-base font-bold text-white mb-1">All {results.length} Result{results.length === 1 ? '' : 's'} Were Filtered Out</h3>
               <p className="text-xs text-slate-400 max-w-sm mb-4">
-                "Hide Claimed Leads" is active. Turn off the toggle in the upper right-hand corner to view claimed or retired listings, or search the next page.
+                Listings on this page were filtered out because they fall outside your Attendance Range slider ({minAttendance.toLocaleString()} - {maxAttendance.toLocaleString()}) or are already claimed leads.
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setHideClaimedLeads(false);
-                  localStorage.setItem('hide_claimed_leads', 'false');
-                }}
-                className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer"
-              >
-                Show Claimed Leads
-              </button>
+              <div className="flex items-center gap-2 justify-center flex-wrap">
+                {hideClaimedLeads && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHideClaimedLeads(false);
+                      localStorage.setItem('hide_claimed_leads', 'false');
+                    }}
+                    className="bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer"
+                  >
+                    Show Claimed Leads
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMinAttendance(10);
+                    setMaxAttendance(150000);
+                  }}
+                  className="bg-primary/10 hover:bg-primary/20 border border-primary/20 text-primary px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer"
+                >
+                  Reset Attendance Range
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-4 select-text">
@@ -1675,7 +1876,9 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                   const isClaimedByOthers = !!claimedLeadMatch && !isInCue;
                   const isRetired = claimedLeadMatch?.status === 'Retired';
                   const sectorCat = getSectorCategory(item);
-                  const attendanceSize = getEstimatedAttendance(item);
+                  const cityVal = getCity(item);
+                  const dateVal = getEventDate(item);
+                  const attendanceInfo = getAttendanceInfo(item);
 
                   return (
                     <motion.div 
@@ -1728,28 +1931,46 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                           )}
                         </div>
 
-                        {/* Sector Category and Estimated Attendance */}
-                        {(sectorCat || attendanceSize) && (
-                          <div className="flex items-center gap-2 text-xs font-medium text-slate-300 flex-wrap py-0.5">
-                            {sectorCat && (
-                              <div className="inline-flex items-center gap-1.5 text-slate-300">
-                                <Tag className="h-3 w-3 text-slate-400 shrink-0" />
-                                <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Category:</span>
-                                <span className="text-slate-200 font-semibold">{sectorCat}</span>
-                              </div>
-                            )}
-                            {sectorCat && attendanceSize && (
-                              <span className="text-slate-600 select-none font-thin">|</span>
-                            )}
-                            {attendanceSize && (
-                              <div className="inline-flex items-center gap-1.5 text-slate-300">
-                                <Users className="h-3 w-3 text-primary/80 shrink-0" />
-                                <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Attendance:</span>
-                                <span className="text-primary font-bold">{attendanceSize}</span>
-                              </div>
+                        {/* Category, City, Date, and Attendance */}
+                        <div className="flex items-center gap-2 text-xs font-medium text-slate-300 flex-wrap py-0.5">
+                          {/* Category */}
+                          <div className="inline-flex items-center gap-1.5 text-slate-300">
+                            <Tag className="h-3 w-3 text-slate-400 shrink-0" />
+                            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Category:</span>
+                            <span className="text-slate-200 font-semibold">{sectorCat}</span>
+                          </div>
+
+                          <span className="text-slate-600 select-none font-thin">|</span>
+
+                          {/* City */}
+                          <div className="inline-flex items-center gap-1.5 text-slate-300">
+                            <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
+                            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">City:</span>
+                            <span className={cn("font-semibold", cityVal === 'N/A' ? "text-slate-500 italic font-normal" : "text-slate-200")}>{cityVal}</span>
+                          </div>
+
+                          <span className="text-slate-600 select-none font-thin">|</span>
+
+                          {/* Date */}
+                          <div className="inline-flex items-center gap-1.5 text-slate-300">
+                            <Calendar className="h-3 w-3 text-slate-400 shrink-0" />
+                            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Date:</span>
+                            <span className={cn("font-semibold", dateVal === 'N/A' ? "text-slate-500 italic font-normal" : "text-slate-200")}>{dateVal}</span>
+                          </div>
+
+                          <span className="text-slate-600 select-none font-thin">|</span>
+
+                          {/* Attendance */}
+                          <div className="inline-flex items-center gap-1.5 text-slate-300">
+                            <Users className="h-3 w-3 text-primary/80 shrink-0" />
+                            <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Attendance:</span>
+                            {attendanceInfo.isEstimated ? (
+                              <span className="text-primary/85 italic font-medium">({attendanceInfo.text})</span>
+                            ) : (
+                              <span className="text-primary font-bold">{attendanceInfo.text}</span>
                             )}
                           </div>
-                        )}
+                        </div>
 
                         <p className={cn("text-xs select-text leading-relaxed font-medium", isClaimedByOthers ? "text-slate-400" : "text-slate-350")}>
                           <span className="text-[10px] uppercase tracking-wider text-slate-500 font-bold block mb-0.5 not-italic">Focus & Services</span>
