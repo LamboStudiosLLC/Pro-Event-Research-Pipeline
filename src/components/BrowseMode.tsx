@@ -1599,12 +1599,6 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                 Retrieving verified industry events and certified suppliers matching your parameters.
               </p>
             </div>
-          ) : isScanningPage ? (
-            <div className="h-full flex flex-col items-center justify-center text-center p-8 select-none">
-              <div className="h-8 w-8 border-2 border-primary border-t-transparent rounded-full animate-spin mb-4" />
-              <h3 className="text-sm font-bold text-white uppercase tracking-wider">Retrieving Market Intel...</h3>
-              <p className="text-xs text-slate-500 mt-2 max-w-sm">Cross-referencing global portal structures, press logs, and domain networks with Gemini search grounding...</p>
-            </div>
           ) : errorMessage ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-8 select-none">
               <div className="p-3 bg-red-500/10 rounded-full border border-red-500/20 text-red-500 mb-4 animate-bounce">
