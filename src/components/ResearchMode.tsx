@@ -1579,7 +1579,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
         ...doc.data(),
         eventId: doc.id,
         docId: doc.id
-      } as SavedEvent));
+      } as unknown as SavedEvent));
       // Sort A-Z by eventName
       list.sort((a, b) => a.eventName.localeCompare(b.eventName));
       setSavedEvents(list);
@@ -1599,7 +1599,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
         ...doc.data(),
         cueId: doc.id,
         docId: doc.id
-      } as ResearchCueItem));
+      } as unknown as ResearchCueItem));
       // Sort A-Z by eventName
       list.sort((a, b) => a.eventName.localeCompare(b.eventName));
       setResearchCue(list);
@@ -2074,6 +2074,26 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
         createdAt: serverTimestamp()
       });
 
+      // Sync eventDate and website to user's matching claimed_leads record
+      try {
+        const claimSnap = await getDocs(fsQuery(
+          collection(db, 'claimed_leads'),
+          where('claimedBy', '==', user.uid)
+        ));
+        const matches = claimSnap.docs.filter(d =>
+          isLeadMatch(
+            { eventName: result.eventName, website: result.website },
+            { eventName: d.data().eventName, website: d.data().website }
+          )
+        );
+        await Promise.all(matches.map(d => updateDoc(d.ref, {
+          eventDate: result.date || '',
+          website: result.website || d.data().website || '',
+        })));
+      } catch (err) {
+        console.warn("Failed to sync eventDate to claimed_leads:", err);
+      }
+
       // Remove from scans and cue
       const scanInList = scannedList.find(s => s.eventName.toLowerCase() === result.eventName.toLowerCase());
       if (scanInList) {
@@ -2440,7 +2460,7 @@ Pro Event Research Team`;
         return;
       }
 
-      const activeClaimedLeadsList = claimedLeads.filter(cl => !isClaimExpired(cl.claimedAt));
+      const activeClaimedLeadsList = claimedLeads.filter(cl => !isClaimExpired(cl));
       const claimedInCsv = parsedNames.filter(name =>
         activeClaimedLeadsList.some(cl => isLeadMatch({ eventName: name }, { eventName: cl.eventName, website: cl.website }))
       );
@@ -2480,7 +2500,7 @@ Pro Event Research Team`;
       return;
     }
 
-    const activeClaimedLeadsList = claimedLeads.filter(cl => !isClaimExpired(cl.claimedAt));
+    const activeClaimedLeadsList = claimedLeads.filter(cl => !isClaimExpired(cl));
     const claimedMatchesInInput = eventNames.filter(name =>
       activeClaimedLeadsList.some(cl => isLeadMatch({ eventName: name }, { eventName: cl.eventName, website: cl.website }))
     );
@@ -4444,10 +4464,11 @@ Pro Event Research Team`;
 
               <div className="flex-1 overflow-y-auto custom-scrollbar space-y-3 pr-1 max-h-[350px]">
                 {multipleScanInputs.map((val, idx) => {
-                  const activeClaimedLeadsList = claimedLeads.filter(cl => !isClaimExpired(cl.claimedAt));
+                  const activeClaimedLeadsList = claimedLeads.filter(cl => !isClaimExpired(cl));
                   const matchingClaim = val.trim().length >= 2
                     ? activeClaimedLeadsList.find(cl => isLeadMatch({ eventName: val }, { eventName: cl.eventName, website: cl.website }))
                     : null;
+                  const isClientClaim = matchingClaim?.isClient || matchingClaim?.status === 'Sold';
 
                   return (
                     <div key={idx} className="flex flex-col gap-1">
@@ -4461,7 +4482,9 @@ Pro Event Research Team`;
                           className={cn(
                             "flex-1 h-9 bg-zinc-900/50 border rounded-lg px-3 text-xs text-white outline-none placeholder:text-slate-600 transition-colors",
                             matchingClaim
-                              ? "border-orange-500/50 focus:border-orange-500"
+                              ? isClientClaim
+                                ? "border-emerald-500/50 focus:border-emerald-500"
+                                : "border-orange-500/50 focus:border-orange-500"
                               : "border-white/10 focus:border-primary/50 focus:ring-1 focus:ring-primary/30"
                           )}
                         />
@@ -4477,10 +4500,19 @@ Pro Event Research Team`;
                         )}
                       </div>
                       {matchingClaim && (
-                        <div className="ml-7 flex items-start gap-1.5 text-[11px] text-orange-400 font-medium bg-orange-500/10 p-2 rounded-lg border border-orange-500/25 shadow-sm">
-                          <AlertTriangle className="h-4 w-4 text-orange-400 shrink-0 mt-0.5" />
+                        <div className={cn(
+                          "ml-7 flex items-start gap-1.5 text-[11px] font-medium p-2 rounded-lg border shadow-sm",
+                          isClientClaim
+                            ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                            : "bg-orange-500/10 border-orange-500/25 text-orange-400"
+                        )}>
+                          <AlertTriangle className={cn("h-4 w-4 shrink-0 mt-0.5", isClientClaim ? "text-emerald-400" : "text-orange-400")} />
                           <span>
-                            An event/vendor matching <strong>"{matchingClaim.eventName}"</strong> has already been claimed in the database.
+                            {isClientClaim ? (
+                              <>This show is an <strong>Active Client</strong> assigned to Account Manager <strong className="text-white">{matchingClaim.accountManagerName || 'an Account Manager'}</strong>. Communications are reserved for the account manager.</>
+                            ) : (
+                              <>An event/vendor matching <strong>"{matchingClaim.eventName}"</strong> has already been claimed in the database by {matchingClaim.claimedByName || 'another user'}.</>
+                            )}
                           </span>
                         </div>
                       )}

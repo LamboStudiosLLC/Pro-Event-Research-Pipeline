@@ -31,15 +31,22 @@ export interface ResearchResult {
 
 export type ResponseOutcome = 'Interested' | 'Maybe' | 'Not Interested';
 
+export type PipelineStatus = 'Initial' | 'Contacted' | 'Responded' | 'Sold';
+
 export interface SavedEvent extends ResearchResult {
   eventId: string;
   projectId: string;
   userId: string;
   notes: string;
-  status: 'Initial' | 'Contacted' | 'Responded';
+  status: PipelineStatus;
   responseOutcome?: ResponseOutcome | null;
   contactMethod?: string;
   createdAt: any;
+  isClient?: boolean;
+  accountManagerId?: string;
+  accountManagerName?: string;
+  accountManagerEmail?: string;
+  soldAt?: any;
 }
 
 export interface Project {
@@ -69,7 +76,9 @@ export interface UserProfile {
   displayName: string;
   photoURL?: string;
   role: UserRole;
-  createdAt: any;
+  createdAt?: any;
+  username?: string;
+  hasPasswordLogin?: boolean;
 }
 
 export interface ClaimedLead {
@@ -82,7 +91,14 @@ export interface ClaimedLead {
   claimedBy: string;
   claimedByName: string;
   claimedAt: any;
-  status: 'Initial' | 'Contacted' | 'Responded';
+  status: 'Initial' | 'Contacted' | 'Responded' | 'Sold' | 'Retired';
   responseOutcome?: ResponseOutcome | null;
   contactedAt?: any;
+  eventDate?: string;
+  isSold?: boolean;
+  isClient?: boolean;
+  accountManagerId?: string;
+  accountManagerName?: string;
+  accountManagerEmail?: string;
+  soldAt?: any;
 }

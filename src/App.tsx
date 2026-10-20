@@ -9,11 +9,9 @@ import PipelineMode from '@/src/components/PipelineMode';
 import AdminMode from '@/src/components/AdminMode';
 import TemplatesMode from '@/src/components/TemplatesMode';
 import LeaderboardMode from '@/src/components/LeaderboardMode';
+import { LoginView } from '@/src/components/LoginView';
 import { motion } from 'motion/react';
-import { LogIn, Zap } from 'lucide-react';
-import { signInWithGoogle } from '@/src/lib/firebase';
-// @ts-ignore
-import logo from '@/src/logo.png';
+import { Zap } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 
 const AppContent = () => {
@@ -33,28 +31,7 @@ const AppContent = () => {
   );
 
   if (!user) {
-    return (
-      <div className="flex h-screen w-full flex-col items-center justify-center bg-background p-4">
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="glass max-w-md w-full p-8 rounded-3xl text-center glow-primary"
-        >
-          <div className="flex justify-center mb-6">
-            <img src={logo} alt="Druid Events Research Pipeline" className="h-16 w-auto object-contain" />
-          </div>
-          <h1 className="text-3xl font-bold mb-2 tracking-tight text-white">Druid Events Research Pipeline</h1>
-          <p className="text-gray-400 mb-8">AI-powered event intelligence and sales pipeline acceleration.</p>
-          <button 
-            onClick={signInWithGoogle}
-            className="w-full flex items-center justify-center gap-3 bg-white text-black py-4 rounded-xl font-semibold hover:bg-gray-100 transition-all active:scale-95"
-          >
-            <LogIn className="h-5 w-5" />
-            Sign in with Google
-          </button>
-        </motion.div>
-      </div>
-    );
+    return <LoginView />;
   }
 
   return (

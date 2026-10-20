@@ -20,6 +20,38 @@ const ai = new GoogleGenAI({
 });
 
 // API Routes
+app.post("/api/auth/lookup-email", async (req, res) => {
+  try {
+    const { username, usernameOrEmail, identifier } = req.body || {};
+    const raw = (identifier || username || usernameOrEmail || "").trim();
+    if (!raw) return res.status(400).json({ error: "Username or email is required" });
+    if (raw.includes("@")) return res.json({ email: raw.toLowerCase() });
+
+    const cleanUsername = raw.toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    if (!cleanUsername) return res.status(400).json({ error: "Invalid username format" });
+
+    try {
+      const { getAdminDb } = await import("./server/firebaseAdmin.js");
+      const adminDb = await getAdminDb();
+      const usernameDoc = await adminDb.collection("usernames").doc(cleanUsername).get();
+      if (usernameDoc.exists && usernameDoc.data()?.email) {
+        return res.json({ email: usernameDoc.data()!.email });
+      }
+
+      const usersSnap = await adminDb.collection("users").where("username", "==", cleanUsername).limit(1).get();
+      if (!usersSnap.empty && usersSnap.docs[0].data()?.email) {
+        return res.json({ email: usersSnap.docs[0].data().email });
+      }
+    } catch (dbErr) {
+      console.warn("Backend username lookup db error:", dbErr);
+    }
+
+    return res.status(404).json({ error: `No account found for username "${raw}"` });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Failed to lookup username" });
+  }
+});
+
 app.post("/api/browse", async (req, res) => {
   const {
     searchType,
@@ -451,7 +483,7 @@ Each variation must:
 Return exactly 20 distinct variations inside a JSON array under the key "variations".`;
 
     const response = await ai.models.generateContent({
-      model: "gemini-3.5-flash",
+      model: "gemini-3.8-flash",
       contents: prompt,
       config: {
         responseMimeType: "application/json",
@@ -652,7 +684,7 @@ app.post("/api/find-more-contacts", async (req, res) => {
     return res.status(400).json({ error: "Company/Event name is required" });
   }
 
-  const model = "gemini-3.5-flash";
+  const model = "gemini-3.8-flash";
   const currentSearchType = searchType || "event";
   const existingNamesArray = Array.isArray(existingNames) ? existingNames : [];
   const existingListStr = existingNamesArray.length > 0 ? existingNamesArray.join(", ") : "None";
@@ -743,7 +775,7 @@ app.post("/api/find-more-contacts", async (req, res) => {
 
 // Helper to simulate website scraping using Gemini Search Grounding
 async function simulateScrapeWithGemini(url: string, companyName: string): Promise<any[]> {
-  const model = "gemini-3.5-flash";
+  const model = "gemini-3.8-flash";
   const prompt = `Research public contact information, executives, organizers, or key representatives for "${companyName || url}" (website: ${url}).
   Specifically, look up public emails, phone numbers, and LinkedIn profiles.
   

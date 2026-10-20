@@ -32,6 +32,7 @@ import {
   AlertTriangle,
   ChevronDown,
   BarChart3,
+  Crown,
 } from 'lucide-react';
 import { Mode, ClaimedLead } from '@/src/types';
 import { isLeadMatch, normalizeDomain, normalizeName, isClaimExpired } from '@/src/lib/leadMatching';
@@ -504,6 +505,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
           normalizedDomain: normalizeDomain(item.website || ''),
           normalizedName: normalizeName(item.eventName),
           searchType: searchType,
+          eventDate: getEventDate(item) || (item as any).date || '',
           claimedBy: user.uid,
           claimedByName: user.displayName || user.email || '',
           claimedAt: serverTimestamp(),
@@ -532,7 +534,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
       const ws = wb.Sheets[wb.SheetNames[0]];
       const raw: any[] = XLSX.utils.sheet_to_json(ws, { defval: '' });
 
-      const activeClaimedLeads = claimedLeads.filter(cl => !isClaimExpired(cl.claimedAt));
+      const activeClaimedLeads = claimedLeads.filter(cl => !isClaimExpired(cl));
 
       const parsed: ParsedImportRow[] = raw
         .map(row => {
@@ -641,6 +643,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
           normalizedDomain: normalizeDomain(row.website),
           normalizedName: normalizeName(row.eventName),
           searchType: row.searchType,
+          eventDate: row.date || '',
           claimedBy: user.uid,
           claimedByName: user.displayName || user.email || '',
           claimedAt: serverTimestamp(),
@@ -686,7 +689,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
     e.preventDefault();
     if (!manualName.trim() || !user) return;
 
-    const activeClaimedLeadsList = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl.claimedAt));
+    const activeClaimedLeadsList = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl));
     const matchingClaim = activeClaimedLeadsList.find(cl => isLeadMatch({ eventName: manualName }, { eventName: cl.eventName, website: cl.website }));
     if (matchingClaim) {
       alert(`Cannot add lead: An event or vendor matching "${matchingClaim.eventName}" has already been claimed in the database.`);
@@ -834,7 +837,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
 
   const isLeadClaimed = (item: BrowseResult) => {
     const isInCue = researchCue.some(c => c.eventName.toLowerCase() === item.eventName.toLowerCase());
-    const activeClaimedLeads = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl.claimedAt));
+    const activeClaimedLeads = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl));
     const claimedLeadMatch = activeClaimedLeads.find(cl => isLeadMatch(item, cl));
     return isInCue || !!claimedLeadMatch;
   };
@@ -912,7 +915,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
 
           {/* Form fields depending on choice */}
           {(() => {
-            const activeClaimedLeadsList = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl.claimedAt));
+            const activeClaimedLeadsList = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl));
             const liveMatchingEventClaim = (searchType === 'event' && eventName.trim().length >= 2)
               ? activeClaimedLeadsList.find(cl => isLeadMatch({ eventName }, { eventName: cl.eventName, website: cl.website }))
               : null;
@@ -1586,7 +1589,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                 </div>
 
                 {(() => {
-                  const activeClaimedLeadsList = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl.claimedAt));
+                  const activeClaimedLeadsList = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl));
                   const matchingManualClaim = manualName.trim().length >= 2
                     ? activeClaimedLeadsList.find(cl => isLeadMatch({ eventName: manualName }, { eventName: cl.eventName, website: cl.website }))
                     : null;
@@ -1887,10 +1890,11 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                   const itemKey = normalizeName(item.eventName);
                   const claimAnim = animatingClaims[itemKey];
                   const isInCue = researchCue.some(c => c.eventName.toLowerCase() === item.eventName.toLowerCase());
-                  const activeClaimedLeads = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl.claimedAt));
+                  const activeClaimedLeads = claimedLeads.filter(cl => cl.status === 'Retired' || !isClaimExpired(cl));
                   const claimedLeadMatch = activeClaimedLeads.find(cl => isLeadMatch(item, cl));
                   const isClaimedByOthers = !!claimedLeadMatch && !isInCue;
                   const isRetired = claimedLeadMatch?.status === 'Retired';
+                  const isClient = !!(claimedLeadMatch?.isClient || claimedLeadMatch?.status === 'Sold');
                   const sectorCat = getSectorCategory(item);
                   const cityVal = getCity(item);
                   const dateVal = getEventDate(item);
@@ -1940,31 +1944,49 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                         "p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 select-text transition-colors",
                         claimAnim
                           ? "border-orange-500 shadow-[0_0_25px_rgba(249,115,22,0.6)] ring-2 ring-orange-500/80 z-20"
-                          : isRetired
-                            ? "bg-red-950/20 border-red-500/30 opacity-65 italic"
-                            : isClaimedByOthers
-                              ? "bg-zinc-950/40 border-orange-500/30 opacity-65 italic"
-                              : isInCue 
-                                ? "bg-primary/5 border-primary/20 hover:border-primary/25" 
-                                : "bg-zinc-950/20 border-white/15 hover:border-white/20"
+                          : isClient
+                            ? "bg-emerald-950/20 border-emerald-500/40"
+                            : isRetired
+                              ? "bg-red-950/20 border-red-500/30 opacity-65 italic"
+                              : isClaimedByOthers
+                                ? "bg-zinc-950/40 border-orange-500/30 opacity-65 italic"
+                                : isInCue 
+                                  ? "bg-primary/5 border-primary/20 hover:border-primary/25" 
+                                  : "bg-zinc-950/20 border-white/15 hover:border-white/20"
                       )}
                     >
                       <div className="space-y-1.5 flex-1 min-w-0 select-text">
                         <div className="flex items-center gap-2 flex-wrap select-text">
                           <h3 className={cn(
                             "font-bold text-base select-text truncate max-w-[300px] sm:max-w-md",
-                            isClaimedByOthers ? "text-slate-400 font-normal" : "text-white"
+                            isClient ? "text-emerald-300 font-semibold" : isClaimedByOthers ? "text-slate-400 font-normal" : "text-white"
                           )}>{item.eventName}</h3>
                           
                           {isClaimedByOthers && (
                             <span className={cn(
                               "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border not-italic",
-                              isRetired
-                                ? "bg-red-500/15 text-red-400 border-red-500/30"
-                                : "bg-orange-500/15 text-orange-400 border-orange-500/30"
+                              isClient
+                                ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/35"
+                                : isRetired
+                                  ? "bg-red-500/15 text-red-400 border-red-500/30"
+                                  : "bg-orange-500/15 text-orange-400 border-orange-500/30"
                             )}>
-                              <ShieldAlert className={cn("h-3 w-3", isRetired ? "text-red-400" : "text-orange-400")} />
-                              <span>{isRetired ? "Retired / Closed Lead" : `Already Claimed ${claimedLeadMatch?.claimedByName ? `(${claimedLeadMatch.claimedByName})` : ''}`}</span>
+                              {isClient ? (
+                                <>
+                                  <Crown className="h-3 w-3 text-amber-400 shrink-0" />
+                                  <span>Active Client • Reserved for AM {claimedLeadMatch?.accountManagerName ? `(${claimedLeadMatch.accountManagerName})` : ''}</span>
+                                </>
+                              ) : isRetired ? (
+                                <>
+                                  <ShieldAlert className="h-3 w-3 text-red-400 shrink-0" />
+                                  <span>Retired / Closed Lead</span>
+                                </>
+                              ) : (
+                                <>
+                                  <ShieldAlert className="h-3 w-3 text-orange-400 shrink-0" />
+                                  <span>Already Claimed {claimedLeadMatch?.claimedByName ? `(${claimedLeadMatch.claimedByName})` : ''}</span>
+                                </>
+                              )}
                             </span>
                           )}
 
@@ -2034,15 +2056,17 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                             type="button"
                             disabled
                             className={cn(
-                              "px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border select-none w-full sm:w-auto justify-center opacity-80 cursor-not-allowed not-italic shadow-sm",
-                              isRetired
-                                ? "bg-red-500/10 border-red-500/25 text-red-400"
-                                : "bg-orange-500/10 border-orange-500/25 text-orange-400"
+                              "px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border select-none w-full sm:w-auto justify-center opacity-85 cursor-not-allowed not-italic shadow-sm",
+                              isClient
+                                ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300"
+                                : isRetired
+                                  ? "bg-red-500/10 border-red-500/25 text-red-400"
+                                  : "bg-orange-500/10 border-orange-500/25 text-orange-400"
                             )}
-                            title={isRetired ? "This lead has been marked as Retired/Closed." : "This lead has already been claimed in the system and is unavailable."}
+                            title={isClient ? `This show was sold and is a Client of ${claimedLeadMatch?.accountManagerName || 'an Account Manager'}. Communications are reserved for the account manager.` : isRetired ? "This lead has been marked as Retired/Closed." : "This lead has already been claimed in the system and is unavailable."}
                           >
-                            <Lock className={cn("h-3.5 w-3.5", isRetired ? "text-red-400" : "text-orange-400")} />
-                            <span>{isRetired ? "Retired" : "Claimed"}</span>
+                            {isClient ? <Crown className="h-3.5 w-3.5 text-amber-400" /> : <Lock className={cn("h-3.5 w-3.5", isRetired ? "text-red-400" : "text-orange-400")} />}
+                            <span>{isClient ? "Client Reserved" : isRetired ? "Retired" : "Claimed"}</span>
                           </button>
                         ) : (
                           <button

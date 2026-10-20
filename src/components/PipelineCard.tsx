@@ -23,11 +23,15 @@ import {
   Check,
   X,
   Plus,
+  Crown,
+  Lock,
+  Clock,
 } from "lucide-react";
 import { cn } from "@/src/lib/utils";
 import { motion } from "motion/react";
 import { useFirebase } from "./FirebaseProvider";
 import { useTemplates, EmailTemplate } from "@/src/lib/useTemplates";
+import { isEventShowDatePassed } from "@/src/lib/leadMatching";
 
 const formatDate = (raw: string): string => {
   if (!raw) return '';
@@ -762,9 +766,17 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
     document.body.removeChild(link);
   };
 
+  const isSold = event.status === "Sold" || !!event.isClient;
+  const isAccountManager = !isSold || !event.accountManagerId || event.accountManagerId === user?.uid || profile?.role === 'admin';
+  const isPastUnsold = !isSold && isEventShowDatePassed(event.date, event.eventName);
+
   const getContainerClasses = () => {
     const outcome = event.status === "Responded" ? event.responseOutcome : null;
-    if (event.status === "Initial") {
+    if (isSold) {
+      return isExpanded
+        ? "border-emerald-500/80 bg-[#021f14] ring-2 ring-emerald-500/40 shadow-emerald-950/80"
+        : "border-emerald-500/50 bg-[#01140d] hover:border-emerald-500/70 hover:bg-[#021f14]";
+    } else if (event.status === "Initial") {
       return isExpanded
         ? "border-white/70 bg-zinc-900/40 ring-2 ring-white/30 shadow-white/10"
         : "border-white/45 bg-[#141416] hover:border-white/65 hover:bg-[#1f1f22]";
@@ -793,6 +805,11 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
 
   const getGlowStyle = () => {
     const outcome = event.status === "Responded" ? event.responseOutcome : null;
+    if (isSold)
+      return {
+        background:
+          "radial-gradient(circle, rgba(16,185,129,0.85) 0%, rgba(16,185,129,0.25) 45%, rgba(0,0,0,0) 70%)",
+      };
     if (event.status === "Initial")
       return {
         background:
@@ -856,9 +873,28 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
           )}
 
           <div className="min-w-0 pr-2">
-            <h5 className="font-semibold text-xs text-white hover:text-primary transition-colors truncate">
-              {event.eventName}
-            </h5>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h5 className="font-semibold text-xs text-white hover:text-primary transition-colors truncate">
+                {event.eventName}
+              </h5>
+              {isSold && (
+                <span className="inline-flex items-center gap-1 text-[8px] font-bold uppercase tracking-wider bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 px-1.5 py-0.5 rounded-full shadow-sm">
+                  <Crown className="h-2.5 w-2.5 text-amber-400" />
+                  Client
+                </span>
+              )}
+              {isPastUnsold && (
+                <span className="inline-flex items-center gap-1 text-[8px] font-bold uppercase tracking-wider bg-amber-500/10 border border-amber-500/25 text-amber-400 px-1.5 py-0.5 rounded" title="Show date has passed without being sold. Claim is released for future appearances.">
+                  Show Date Passed (Claim Released)
+                </span>
+              )}
+            </div>
+            {isSold && event.accountManagerName && (
+              <div className="text-[9px] text-emerald-400/90 font-mono mt-0.5 truncate flex items-center gap-1">
+                <span>Account Manager:</span>
+                <span className="text-white font-semibold">{event.accountManagerName}</span>
+              </div>
+            )}
             {event.isSandbox && (
               <span className="inline-flex items-center gap-1 mt-0.5 text-[7px] text-amber-405 font-bold uppercase tracking-wider bg-amber-500/10 border border-amber-500/25 px-1 py-0.2 rounded">
                 Sandbox
@@ -919,7 +955,12 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                   e.target.value as SavedEvent["status"],
                 );
               }}
-              className="bg-zinc-950/80 border border-white/20 hover:border-white/30 rounded pl-2 pr-6 py-1 text-[10px] font-bold text-slate-100 focus:outline-none focus:border-white/40 appearance-none transition-all cursor-pointer"
+              className={cn(
+                "border rounded pl-2 pr-6 py-1 text-[10px] font-bold focus:outline-none appearance-none transition-all cursor-pointer",
+                isSold
+                  ? "bg-emerald-950/80 border-emerald-500/40 text-emerald-300 shadow-sm shadow-emerald-500/20"
+                  : "bg-zinc-950/80 border-white/20 hover:border-white/30 text-slate-100 focus:border-white/40"
+              )}
             >
               <option value="Initial" className="bg-[#030712]">
                 Not Started
@@ -929,6 +970,9 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
               </option>
               <option value="Responded" className="bg-[#030712]">
                 Responded
+              </option>
+              <option value="Sold" className="bg-[#030712] text-emerald-400 font-bold">
+                Sold (Client)
               </option>
             </select>
             <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 h-3 w-3 text-slate-400 pointer-events-none" />
@@ -1000,6 +1044,41 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
           className="mt-3 pt-3 border-t border-white/10 space-y-3 relative z-10"
           onClick={(e) => e.stopPropagation()}
         >
+          {isSold && (
+            <div className={cn(
+              "p-3 rounded-xl border text-xs flex items-center justify-between gap-3 shadow-md",
+              isAccountManager
+                ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                : "bg-amber-500/10 border-amber-500/30 text-amber-300"
+            )}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Crown className="h-4 w-4 shrink-0 text-amber-400" />
+                <div className="min-w-0">
+                  <span className="font-bold text-white">Active Client Show: </span>
+                  {isAccountManager ? (
+                    <span>You are the designated Account Manager. Client lead rights and communications are reserved for your account.</span>
+                  ) : (
+                    <span>Communications reserved for Account Manager <strong className="text-white">{event.accountManagerName || 'Assigned AM'}</strong> ({event.accountManagerEmail || 'AM'}).</span>
+                  )}
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+                Client
+              </span>
+            </div>
+          )}
+
+          {isPastUnsold && (
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300 text-xs flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Clock className="h-4 w-4 text-amber-400 shrink-0" />
+                <span>
+                  <strong>Show Date Has Passed:</strong> Since this event was not marked as "Sold", its exclusive claim is released in the database and is open for future years/appearances.
+                </span>
+              </div>
+            </div>
+          )}
+
           {event.status === "Contacted" && (
             <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded border border-white/5 mb-1.5 self-start w-fit">
               <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 pl-1">
