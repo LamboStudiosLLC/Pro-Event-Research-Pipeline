@@ -389,10 +389,12 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
   const [isScrapingFirecrawl, setIsScrapingFirecrawl] = useState(false);
   const [isScrapeDropdownOpen, setIsScrapeDropdownOpen] = useState(false);
   const [customScrapeUrl, setCustomScrapeUrl] = useState('');
+  const [isWaterfallEnriching, setIsWaterfallEnriching] = useState(false);
+  const [isWaterfallDropdownOpen, setIsWaterfallDropdownOpen] = useState(false);
 
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [importModalContacts, setImportModalContacts] = useState<ImportModalContact[]>([]);
-  const [importModalSource, setImportModalSource] = useState<'firecrawl' | 'findMore'>('firecrawl');
+  const [importModalSource, setImportModalSource] = useState<'firecrawl' | 'findMore' | 'treg'>('firecrawl');
 
   const [projects, setProjects] = useState<any[]>([]);
   const [isTransferDropdownOpen, setIsTransferDropdownOpen] = useState(false);
@@ -1106,6 +1108,173 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
     }
   };
 
+  const handleTregWaterfallEnrich = async (silentOnFinish = false): Promise<any[] | null> => {
+    if (!result || !result.contacts || result.contacts.length === 0) return null;
+
+    setIsWaterfallEnriching(true);
+    setVerifyStatusMessage("Running Treg Waterfall Enrich across 35+ B2B providers (Profile, Email, Phone & Verify)...");
+
+    try {
+      const response = await fetch('/api/treg/waterfall-enrich', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contacts: result.contacts,
+          companyName: result.eventName,
+          website: result.website || '',
+          verifyEmails: true,
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data?.error || `Waterfall Enrich failed (${response.status})`);
+      }
+
+      const updatedContacts = Array.isArray(data?.contacts) ? data.contacts : result.contacts;
+      const updatedResult = { ...result, contacts: updatedContacts };
+      setResult(updatedResult);
+
+      if (multipleResults.length > 0) {
+        setMultipleResults(
+          multipleResults.map((item, idx) =>
+            idx === currentResultIndex || item.eventName === result.eventName
+              ? { ...item, contacts: updatedContacts }
+              : item
+          )
+        );
+      }
+
+      const evId = (result as any).eventId;
+      if (evId && user && activeProjectId) {
+        try {
+          const eventRef = doc(db, 'users', user.uid, 'projects', activeProjectId, 'events', evId);
+          await setDoc(eventRef, { contacts: updatedContacts }, { merge: true });
+        } catch (err) {
+          console.error("Failed to update contacts on saved event:", err);
+        }
+      } else {
+        await saveToScans(updatedResult);
+      }
+
+      if (!silentOnFinish) {
+        const s = data?.summary;
+        const providersStr = s?.providersUsed?.length ? ` via ${s.providersUsed.join(', ')}` : '';
+        const budgetNote = s?.budgetStopped ? ' (stopped at spend cap)' : '';
+        setVerifyStatusMessage(
+          `Waterfall Enrich complete! +${s?.emailsAdded ?? 0} email(s), +${s?.phonesAdded ?? 0} phone(s), +${s?.socialsAdded ?? 0} LinkedIn, ${s?.emailsVerified ?? 0} verified${providersStr}${budgetNote}.`
+        );
+        setTimeout(() => setVerifyStatusMessage(null), 8000);
+      }
+
+      return updatedContacts;
+    } catch (err: any) {
+      console.error("Treg Waterfall Enrich error:", err);
+      setVerifyStatusMessage(`Waterfall Enrich: ${err?.message || "Failed to enrich contacts"}`);
+      setTimeout(() => setVerifyStatusMessage(null), 7000);
+      return null;
+    } finally {
+      if (!silentOnFinish) setIsWaterfallEnriching(false);
+    }
+  };
+
+  const handleTregDiscoverContacts = async (baselineContacts?: any[]) => {
+    if (!result) return;
+
+    setIsWaterfallEnriching(true);
+    setVerifyStatusMessage(`Discovering decision-makers for ${result.eventName} via Treg (26+ B2B providers)...`);
+
+    const currentContacts = baselineContacts || result.contacts || [];
+    const existingNames = currentContacts.map((c: any) => c.name).filter(Boolean);
+
+    try {
+      const response = await fetch('/api/treg/find-contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          companyName: result.eventName,
+          website: result.website || '',
+          existingNames,
+          searchType: result.searchType || 'event',
+          limit: 6,
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data?.error || `Contact discovery failed (${response.status})`);
+      }
+
+      const foundContacts = Array.isArray(data?.contacts) ? data.contacts : [];
+      const processed: ImportModalContact[] = [];
+
+      foundContacts.forEach((fc: any) => {
+        if (!fc?.name) return;
+        const existing = currentContacts.find(
+          (cc: any) => cc.name && cc.name.toLowerCase().trim() === fc.name.toLowerCase().trim()
+        );
+
+        if (existing) {
+          const enrichedFields: string[] = [];
+          if (!existing.email && fc.email) enrichedFields.push("email");
+          if (!existing.phone && fc.phone) enrichedFields.push("phone");
+          if (!existing.social && fc.social) enrichedFields.push("social");
+
+          if (enrichedFields.length > 0) {
+            processed.push({
+              role: existing.role || fc.role || "",
+              name: existing.name,
+              email: existing.email || fc.email || "",
+              phone: existing.phone || fc.phone || "",
+              social: existing.social || fc.social || "",
+              selected: true,
+              isNew: false,
+              enrichedFields,
+            });
+          }
+        } else {
+          processed.push({
+            role: fc.role || "",
+            name: fc.name,
+            email: fc.email || "",
+            phone: fc.phone || "",
+            social: fc.social || "",
+            selected: true,
+            isNew: true,
+          });
+        }
+      });
+
+      if (processed.length > 0) {
+        setImportModalContacts(processed);
+        setImportModalSource('treg');
+        setIsImportModalOpen(true);
+        const providersStr = data?.providersUsed?.length ? ` via ${data.providersUsed.join(', ')}` : '';
+        setVerifyStatusMessage(`Waterfall Discovery found ${processed.length} contact(s)${providersStr}. Ready to import.`);
+      } else {
+        const domainNote = data?.resolvedDomain ? ` (${data.resolvedDomain})` : '';
+        setVerifyStatusMessage(`Waterfall Discovery complete${domainNote}: No new decision-makers found beyond your current roster.`);
+      }
+      setTimeout(() => setVerifyStatusMessage(null), 6000);
+    } catch (err: any) {
+      console.error("Treg Discover Contacts error:", err);
+      setVerifyStatusMessage(`Waterfall Discovery: ${err?.message || "Failed to discover contacts"}`);
+      setTimeout(() => setVerifyStatusMessage(null), 7000);
+    } finally {
+      setIsWaterfallEnriching(false);
+    }
+  };
+
+  const handleTregFullWaterfall = async () => {
+    if (!result) return;
+    let latestContacts = result.contacts || [];
+    if (latestContacts.length > 0) {
+      const enriched = await handleTregWaterfallEnrich(true);
+      if (enriched) latestContacts = enriched;
+    }
+    await handleTregDiscoverContacts(latestContacts);
+  };
+
   const handleConfirmImport = async () => {
     if (!result) return;
     const selectedToImport = importModalContacts.filter(c => c.selected);
@@ -1186,7 +1355,12 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
 
     setIsImportModalOpen(false);
     
-    const sourceLabel = importModalSource === 'firecrawl' ? 'Site Scrape' : 'LinkedIn Search';
+    const sourceLabel =
+      importModalSource === 'firecrawl'
+        ? 'Site Scrape'
+        : importModalSource === 'treg'
+          ? 'Waterfall Enrich'
+          : 'LinkedIn Search';
     setVerifyStatusMessage(`${sourceLabel} Import Complete! Imported ${addedCount} new contact(s) and enriched ${enrichedCount} contact(s).`);
     setTimeout(() => setVerifyStatusMessage(null), 6000);
   };
@@ -3705,7 +3879,7 @@ Pro Event Research Team`;
                           <button
                             type="button"
                             onClick={() => handleFirecrawlScrape()}
-                            disabled={isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl || !result || !result.website}
+                            disabled={isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl || isWaterfallEnriching || !result || !result.website}
                             className="px-3 py-1.5 rounded-l-lg text-[10px] font-bold tracking-wider transition-all uppercase flex items-center gap-1.5 border border-amber-500/25 border-r-0 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 active:scale-[0.98] cursor-pointer"
                           >
                             <Flame className="h-3 w-3 shrink-0 text-amber-500 animate-pulse" />
@@ -3715,7 +3889,7 @@ Pro Event Research Team`;
                           <button
                             type="button"
                             onClick={() => setIsScrapeDropdownOpen(!isScrapeDropdownOpen)}
-                            disabled={isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl || !result}
+                            disabled={isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl || isWaterfallEnriching || !result}
                             className="px-2 py-1.5 rounded-r-lg text-[10px] font-bold tracking-wider transition-all border border-amber-500/25 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 active:scale-[0.98] cursor-pointer border-l-white/10 flex items-center justify-center"
                           >
                             <ChevronDown className="h-3 w-3 text-amber-500 shrink-0 transition-transform duration-200" style={{ transform: isScrapeDropdownOpen ? 'rotate(180deg)' : 'rotate(0)' }} />
@@ -3758,7 +3932,7 @@ Pro Event Research Team`;
                           <button
                             type="button"
                             onClick={() => setIsToolDropdownOpen(!isToolDropdownOpen)}
-                            disabled={isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl || !result || !result.contacts || result.contacts.length === 0}
+                            disabled={isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl || isWaterfallEnriching || !result || !result.contacts || result.contacts.length === 0}
                             className="px-3 py-1.5 rounded-lg text-[10px] font-bold tracking-wider transition-all uppercase flex items-center gap-1.5 border border-primary/20 bg-primary/10 hover:bg-primary/25 hover:border-primary/40 text-primary active:scale-[0.98] cursor-pointer"
                           >
                             <Zap className="h-3 w-3 shrink-0 text-primary animate-pulse" />
@@ -3816,6 +3990,62 @@ Pro Event Research Team`;
                             </>
                           )}
                         </div>
+
+                        <div className="relative inline-block">
+                          <button
+                            type="button"
+                            onClick={() => setIsWaterfallDropdownOpen(!isWaterfallDropdownOpen)}
+                            disabled={isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl || isWaterfallEnriching || !result}
+                            className="px-3 py-1.5 rounded-lg text-[10px] font-bold tracking-wider transition-all uppercase flex items-center gap-1.5 border border-emerald-500/25 bg-emerald-500/10 hover:bg-emerald-500/20 hover:border-emerald-500/45 text-emerald-400 active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            title="Multi-provider Treg waterfall (35+ B2B enrichment & discovery providers)"
+                          >
+                            <Layers className="h-3 w-3 shrink-0 text-emerald-400" />
+                            <span>{isWaterfallEnriching ? "Enriching..." : "Waterfall Enrich"}</span>
+                            <ChevronDown
+                              className="h-3 w-3 text-emerald-400 shrink-0 transition-transform duration-200"
+                              style={{ transform: isWaterfallDropdownOpen ? 'rotate(180deg)' : 'rotate(0)' }}
+                            />
+                          </button>
+
+                          {isWaterfallDropdownOpen && (
+                            <>
+                              <div className="fixed inset-0 z-30" onClick={() => setIsWaterfallDropdownOpen(false)} />
+                              <div className="absolute left-0 mt-1.5 w-52 rounded-xl border border-white/10 bg-[#0e0f14] shadow-2xl p-1 z-40 flex flex-col gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={!result?.contacts?.length}
+                                  onClick={() => {
+                                    setIsWaterfallDropdownOpen(false);
+                                    handleTregWaterfallEnrich();
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider text-slate-300 hover:text-white hover:bg-white/5 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                  Enrich Missing Fields
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsWaterfallDropdownOpen(false);
+                                    handleTregDiscoverContacts();
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider text-slate-300 hover:text-white hover:bg-white/5 transition-all cursor-pointer"
+                                >
+                                  Discover Decision-Makers
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsWaterfallDropdownOpen(false);
+                                    handleTregFullWaterfall();
+                                  }}
+                                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-[10px] font-bold uppercase tracking-wider text-emerald-300 hover:text-emerald-200 hover:bg-emerald-500/10 transition-all cursor-pointer border-t border-white/5 pt-1.5 mt-0.5"
+                                >
+                                  Full Waterfall (Enrich + Find)
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
                       </>
                     )}
                     <span className="text-[10px] text-slate-400 font-mono italic">Verification may take 1-3 minutes. Uses AI Credits.</span>
@@ -3825,18 +4055,18 @@ Pro Event Research Team`;
                 {verifyStatusMessage && (
                   <div className={cn(
                     "mb-3.5 p-3 rounded-xl flex items-center justify-between text-xs text-slate-200 transition-all duration-300 border",
-                    (isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl)
+                    (isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl || isWaterfallEnriching)
                       ? "bg-orange-500/10 border-orange-500/40 shadow-[0_0_20px_rgba(249,115,22,0.45)]"
                       : "bg-primary/10 border-primary/20"
                   )}>
                     <div className="flex items-center gap-2.5">
                       <span className="relative flex h-2 w-2 shrink-0">
-                        {isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl ? (
+                        {isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl || isWaterfallEnriching ? (
                           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-500 opacity-75"></span>
                         ) : null}
                         <span className={cn(
                           "relative inline-flex rounded-full h-2 w-2 animate-pulse",
-                          (isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl) ? "bg-orange-500" : "bg-primary"
+                          (isVerifyingLinkedIn || isFindingMore || isScrapingFirecrawl || isWaterfallEnriching) ? "bg-orange-500" : "bg-primary"
                         )}></span>
                       </span>
                       <span className="font-medium">{verifyStatusMessage}</span>
@@ -4573,9 +4803,17 @@ Pro Event Research Team`;
           >
             <div className="flex items-center justify-between pb-4 border-b border-white/5">
               <div className="flex items-center gap-2">
-                <Flame className="h-5 w-5 text-amber-500 animate-pulse" />
+                {importModalSource === 'treg' ? (
+                  <Layers className="h-5 w-5 text-emerald-400 animate-pulse" />
+                ) : (
+                  <Flame className="h-5 w-5 text-amber-500 animate-pulse" />
+                )}
                 <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-                  Review & Import Scraped Contacts
+                  {importModalSource === 'treg'
+                    ? 'Review & Import Waterfall Contacts'
+                    : importModalSource === 'findMore'
+                      ? 'Review & Import LinkedIn Contacts'
+                      : 'Review & Import Scraped Contacts'}
                 </h3>
               </div>
               <button 

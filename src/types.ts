@@ -6,6 +6,9 @@ export interface EventContact {
   phone?: string;
   social?: string;
   manuallyAdded?: boolean;
+  emailVerified?: boolean;
+  emailStatus?: 'valid' | 'accept_all' | 'invalid' | 'unknown';
+  enrichedBy?: string[];
 }
 
 export interface ActionNote {

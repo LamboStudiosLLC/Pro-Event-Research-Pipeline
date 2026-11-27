@@ -2,6 +2,11 @@ import express from "express";
 import path from "path";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
+import {
+  getTregConfig,
+  waterfallEnrichContacts,
+  discoverContactsViaTreg,
+} from "./server/treg.js";
 
 dotenv.config();
 
@@ -972,6 +977,86 @@ app.post("/api/firecrawl-scrape", async (req, res) => {
     } catch (fallbackError: any) {
       res.status(500).json({ error: "Failed to scrape website", details: error.message });
     }
+  }
+});
+
+// Treg Multi-Provider Waterfall Enrichment & Structured Discovery
+app.get("/api/treg/status", (_req, res) => {
+  const cfg = getTregConfig();
+  res.json({
+    configured: cfg.configured,
+    baseUrl: cfg.baseUrl,
+    maxCostPerCall: cfg.maxCostPerCall,
+  });
+});
+
+app.post("/api/treg/waterfall-enrich", async (req, res) => {
+  const { contacts, companyName, website, verifyEmails, maxCostPerCall } = req.body || {};
+  if (!contacts || !Array.isArray(contacts)) {
+    return res.status(400).json({ error: "Contacts array is required" });
+  }
+
+  const cfg = getTregConfig();
+  if (!cfg.configured) {
+    return res.status(503).json({
+      error: "Treg is not configured yet. Add TREG_TOKEN to your .env file (and Vercel env vars) to enable Waterfall Enrich.",
+      code: "TREG_NOT_CONFIGURED",
+    });
+  }
+
+  try {
+    console.log(
+      `[Treg Waterfall] Enriching ${contacts.length} contact(s) for ${companyName || website || "Unknown org"}`
+    );
+    const result = await waterfallEnrichContacts(contacts, {
+      companyName,
+      website,
+      verifyEmails: verifyEmails !== false,
+      maxCostPerCall,
+    });
+    res.json(result);
+  } catch (error: any) {
+    console.error("[Treg Waterfall] Error:", error);
+    res.status(500).json({
+      error: "Waterfall enrichment failed",
+      details: error?.message || String(error),
+    });
+  }
+});
+
+app.post("/api/treg/find-contacts", async (req, res) => {
+  const { companyName, website, existingNames, searchType, limit, maxCostPerCall } = req.body || {};
+  if (!companyName && !website) {
+    return res.status(400).json({ error: "companyName or website is required" });
+  }
+
+  const cfg = getTregConfig();
+  if (!cfg.configured) {
+    return res.status(503).json({
+      error: "Treg is not configured yet. Add TREG_TOKEN to your .env file (and Vercel env vars) to enable Waterfall Enrich.",
+      code: "TREG_NOT_CONFIGURED",
+    });
+  }
+
+  try {
+    console.log(
+      `[Treg Discover] Searching decision-makers for ${companyName || website} (${searchType || "event"})`
+    );
+    const result = await discoverContactsViaTreg({
+      companyName: companyName || "",
+      website,
+      existingNames: Array.isArray(existingNames) ? existingNames : [],
+      searchType: searchType === "vendor" ? "vendor" : "event",
+      limit: typeof limit === "number" ? limit : 6,
+      maxCostPerCall,
+    });
+    res.json(result);
+  } catch (error: any) {
+    console.error("[Treg Discover] Error:", error);
+    res.status(500).json({
+      error: "Failed to discover contacts via Treg",
+      details: error?.message || String(error),
+    });
   }
 });
 
