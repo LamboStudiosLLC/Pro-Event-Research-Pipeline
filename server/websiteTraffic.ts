@@ -12,6 +12,11 @@ import { verifyFirebaseIdToken } from "./verifyIdToken.js";
 //                          reuse the Firebase Admin credential (FIREBASE_SERVICE_ACCOUNT
 //                          or the Vercel WIF / ADC identity), so the only setup is
 //                          giving that service account Viewer on the GA4 property.
+//   GA4_IMPERSONATE_SERVICE_ACCOUNT  optional service-account email to impersonate.
+//                          Required when Vercel WIF uses direct resource access
+//                          (no service account in GOOGLE_WIF_CONFIG): that SA needs
+//                          Viewer on the GA4 property, and the Vercel WIF principal
+//                          needs Service Account Token Creator on that SA.
 //   GA4_OUTREACH_CAMPAIGN  utm_campaign that marks sales outreach (default
 //                          "sales-outreach").
 
@@ -25,14 +30,55 @@ type Row = { week: string; sourceMedium: string; campaign: string; rep: string; 
 let cache: { key: string; at: number; body: unknown } | null = null;
 
 async function getAccessToken(): Promise<string> {
-  const { GoogleAuth } = await import("google-auth-library");
-  const raw = process.env.GA4_SERVICE_ACCOUNT || process.env.FIREBASE_SERVICE_ACCOUNT;
+  const { GoogleAuth, Impersonated, BaseExternalAccountClient } = await import("google-auth-library");
+
+  // 1. A dedicated GA key, if one was provided.
+  if (process.env.GA4_SERVICE_ACCOUNT) {
+    const auth = new GoogleAuth({ credentials: JSON.parse(process.env.GA4_SERVICE_ACCOUNT), scopes: [SCOPE] });
+    return requireToken(await auth.getAccessToken());
+  }
+
   // getAdminDb() has already run, so on Vercel WIF GOOGLE_APPLICATION_CREDENTIALS
   // points at the materialised external-account config and ADC picks it up.
-  const auth = raw
-    ? new GoogleAuth({ credentials: JSON.parse(raw), scopes: [SCOPE] })
+  const firebaseKey = process.env.FIREBASE_SERVICE_ACCOUNT;
+  const impersonate = process.env.GA4_IMPERSONATE_SERVICE_ACCOUNT;
+
+  // 2. Impersonate a service account that has Viewer on the GA4 property. Needed
+  //    for keyless Vercel WIF set up with direct resource access: those federated
+  //    tokens are always cloud-platform scoped, and the GA4 Data API rejects them
+  //    with "insufficient authentication scopes". cloud-platform is enough to call
+  //    IAM generateAccessToken, which mints a token with the analytics scope.
+  if (impersonate) {
+    const source = new GoogleAuth({
+      ...(firebaseKey ? { credentials: JSON.parse(firebaseKey) } : {}),
+      scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+    });
+    const client = new Impersonated({
+      sourceClient: await source.getClient(),
+      targetPrincipal: impersonate,
+      targetScopes: [SCOPE],
+      lifetime: 3600,
+    });
+    return requireToken((await client.getAccessToken()).token);
+  }
+
+  // 3. Reuse the Firebase Admin identity directly.
+  const auth = firebaseKey
+    ? new GoogleAuth({ credentials: JSON.parse(firebaseKey), scopes: [SCOPE] })
     : new GoogleAuth({ scopes: [SCOPE] });
-  const token = await auth.getAccessToken();
+  const client = await auth.getClient();
+  if (client instanceof BaseExternalAccountClient && !client.getServiceAccountEmail()) {
+    throw new Error(
+      "The app signs in to Google with Vercel Workload Identity Federation without a service account, " +
+        "and those tokens can't carry the Google Analytics scope. Set GA4_IMPERSONATE_SERVICE_ACCOUNT to a " +
+        "service account that has Viewer on the GA4 property, and give the Vercel identity the " +
+        "Service Account Token Creator role on it."
+    );
+  }
+  return requireToken((await client.getAccessToken()).token);
+}
+
+function requireToken(token: string | null | undefined): string {
   if (!token) throw new Error("Could not obtain a Google access token for GA4");
   return token;
 }
