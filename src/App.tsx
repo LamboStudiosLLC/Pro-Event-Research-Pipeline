@@ -10,6 +10,7 @@ import AdminMode from '@/src/components/AdminMode';
 import TemplatesMode from '@/src/components/TemplatesMode';
 import LeaderboardMode from '@/src/components/LeaderboardMode';
 import WebsiteTrafficMode from '@/src/components/WebsiteTrafficMode';
+import TrackingLinksMode from '@/src/components/TrackingLinksMode';
 import { LoginView } from '@/src/components/LoginView';
 import { motion } from 'motion/react';
 import { Zap } from 'lucide-react';
@@ -86,6 +87,13 @@ const AppContent = () => {
             mode === 'leaderboard' ? "opacity-100 scale-100 z-10 pointer-events-auto" : "opacity-0 scale-95 z-0 pointer-events-none"
           )}>
             <LeaderboardMode />
+          </div>
+
+          <div className={cn(
+            "flex-1 overflow-auto custom-scrollbar flex flex-col transition-all duration-300 absolute inset-6",
+            mode === 'links' ? "opacity-100 scale-100 z-10 pointer-events-auto" : "opacity-0 scale-95 z-0 pointer-events-none"
+          )}>
+            <TrackingLinksMode />
           </div>
 
           {profile?.role === 'admin' && (
