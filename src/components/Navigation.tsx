@@ -16,6 +16,7 @@ import {
   Pencil,
   FileText,
   Trophy,
+  BarChart3,
   Settings,
 } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
@@ -209,6 +210,19 @@ const Navigation: React.FC<NavigationProps> = ({ mode, setMode, activeProjectId,
               >
                 <FileText className="h-3.5 w-3.5" />
                 Templates
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('traffic')}
+                className={cn(
+                  "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
+                  mode === 'traffic'
+                    ? "bg-primary/20 text-primary border-primary/30"
+                    : "bg-white/5 text-slate-300 border-white/10 hover:bg-white/10 hover:text-white"
+                )}
+              >
+                <BarChart3 className="h-3.5 w-3.5" />
+                Website Traffic
               </button>
               <button
                 type="button"

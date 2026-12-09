@@ -9,13 +9,14 @@ import PipelineMode from '@/src/components/PipelineMode';
 import AdminMode from '@/src/components/AdminMode';
 import TemplatesMode from '@/src/components/TemplatesMode';
 import LeaderboardMode from '@/src/components/LeaderboardMode';
+import WebsiteTrafficMode from '@/src/components/WebsiteTrafficMode';
 import { LoginView } from '@/src/components/LoginView';
 import { motion } from 'motion/react';
 import { Zap } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 
 const AppContent = () => {
-  const { user, loading } = useFirebase();
+  const { user, loading, profile } = useFirebase();
   const [mode, setMode] = useState<Mode>('browse');
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
 
@@ -87,6 +88,14 @@ const AppContent = () => {
             <LeaderboardMode />
           </div>
 
+          {profile?.role === 'admin' && (
+            <div className={cn(
+              "flex-1 overflow-auto custom-scrollbar flex flex-col transition-all duration-300 absolute inset-6",
+              mode === 'traffic' ? "opacity-100 scale-100 z-10 pointer-events-auto" : "opacity-0 scale-95 z-0 pointer-events-none"
+            )}>
+              <WebsiteTrafficMode active={mode === 'traffic'} />
+            </div>
+          )}
           <div className={cn(
             "flex-1 overflow-auto custom-scrollbar flex flex-col transition-all duration-300 absolute inset-6",
             mode === 'metrics' ? "opacity-100 scale-100 z-10 pointer-events-auto" : "opacity-0 scale-95 z-0 pointer-events-none"
