@@ -6,6 +6,7 @@ import {
   getTregConfig,
   waterfallEnrichContacts,
   discoverContactsViaTreg,
+  verifySingleEmailViaTreg,
 } from "./server/treg.js";
 
 dotenv.config();
@@ -1056,6 +1057,31 @@ app.post("/api/treg/find-contacts", async (req, res) => {
     res.status(500).json({
       error: "Failed to discover contacts via Treg",
       details: error?.message || String(error),
+    });
+  }
+});
+
+app.post("/api/treg/verify-email", async (req, res) => {
+  const { email, maxCostPerCall } = req.body || {};
+  if (!email || typeof email !== "string") {
+    return res.status(400).json({ error: "email string is required" });
+  }
+
+  const cfg = getTregConfig();
+  if (!cfg.configured) {
+    return res.status(503).json({
+      error: "Treg is not configured. Add TREG_TOKEN to .env / Vercel env vars to enable email verification.",
+      code: "TREG_NOT_CONFIGURED",
+    });
+  }
+
+  try {
+    const result = await verifySingleEmailViaTreg(email, { maxCost: maxCostPerCall });
+    res.json(result);
+  } catch (error: any) {
+    console.error("[Treg Verify Email] Error:", error);
+    res.status(500).json({
+      error: error?.message || "Email verification failed",
     });
   }
 });

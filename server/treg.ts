@@ -70,6 +70,7 @@ export const TREG_ENDPOINTS = {
   emailFind: process.env.TREG_EP_EMAIL_FIND || "treg.people.email.find",
   phoneFind: process.env.TREG_EP_PHONE_FIND || "treg.people.phone.find",
   emailVerify: process.env.TREG_EP_EMAIL_VERIFY || "treg.people.email.verify",
+  hunterEmailVerify: process.env.TREG_EP_HUNTER_VERIFY || "hunter.people.email.verify",
   peopleSearch: process.env.TREG_EP_PEOPLE_SEARCH || "treg.people.search",
 } as const;
 
@@ -203,6 +204,7 @@ export async function tregCall<T = any>(
   endpoint: string,
   options: {
     method?: "GET" | "POST";
+    query?: Record<string, string | number | boolean | undefined>;
     body?: Record<string, any>;
     maxCost?: string;
     extraHeaders?: Record<string, string>;
@@ -213,8 +215,18 @@ export async function tregCall<T = any>(
     return { ok: false, status: 503, error: "TREG_TOKEN is not configured" };
   }
 
-  const method = options.method || "POST";
-  const url = `${baseUrl}/call/${endpoint}`;
+  const method = options.method || (options.body ? "POST" : "GET");
+  let url = `${baseUrl}/call/${endpoint}`;
+  if (options.query) {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(options.query)) {
+      if (v !== undefined && v !== null && String(v).trim() !== "") {
+        params.set(k, String(v).trim());
+      }
+    }
+    const qs = params.toString();
+    if (qs) url += `?${qs}`;
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -803,3 +815,213 @@ export async function discoverContactsViaTreg(options: {
     warnings,
   };
 }
+
+export interface EmailVerificationResult {
+  email: string;
+  passed: boolean;
+  status: "valid" | "accept_all" | "invalid" | "disposable" | "unknown" | "skipped_internal";
+  score?: number;
+  reason: string;
+  provider: string;
+}
+
+const EXCLUDED_INTERNAL_DOMAINS = new Set([
+  "druid-events.com",
+  "druid-productions.com",
+]);
+
+function isExcludedInternalEmail(email: string): boolean {
+  const domain = (email.trim().toLowerCase().split("@")[1] || "").trim();
+  if (!domain) return false;
+  for (const d of EXCLUDED_INTERNAL_DOMAINS) {
+    if (domain === d || domain.endsWith(`.${d}`)) return true;
+  }
+  return false;
+}
+
+/**
+ * Verifies a single email address for outreach safety (catch-all, disposable, MX & SMTP).
+ *
+ * Strategy (most cost-effective + accurate):
+ *   1. Uses `treg.people.email.verify` with `X-Treg-Route-Decisive: true` ($0.00075+ across
+ *      20 providers including catch-all resolvers & Hunter, escalating up to 3 providers
+ *      when ambiguous until a decisive valid/invalid verdict is reached).
+ *   2. Falls back directly to `hunter.people.email.verify` (handling HTTP 202 async polling)
+ *      if the routed call is inconclusive or unavailable.
+ */
+export async function verifySingleEmailViaTreg(
+  rawEmail: string,
+  options: { maxCost?: string } = {}
+): Promise<EmailVerificationResult> {
+  const trimmed = (rawEmail || "").trim();
+  const normalized = validEmail(trimmed);
+
+  if (!normalized) {
+    return {
+      email: trimmed,
+      passed: false,
+      status: "invalid",
+      reason: "Invalid email format",
+      provider: "syntax",
+    };
+  }
+
+  if (isExcludedInternalEmail(normalized)) {
+    return {
+      email: normalized,
+      passed: true,
+      status: "skipped_internal",
+      reason: "Internal Druid domain (skipped)",
+      provider: "internal",
+    };
+  }
+
+  const maxCost = options.maxCost || "0.04";
+
+  // 1. Primary: Treg Decisive Routed Verifier (20 providers, $0.00075+, decisive consensus)
+  const routedRes = await tregCall<any>(TREG_ENDPOINTS.emailVerify, {
+    method: "POST",
+    maxCost,
+    extraHeaders: { "X-Treg-Route-Decisive": "true" },
+    body: { email: normalized },
+  });
+
+  if (routedRes.ok && routedRes.data) {
+    const out = routedRes.data.output || routedRes.data;
+    const raw = routedRes.data.raw || {};
+    const provider = routedRes.servedBy || "treg.email.verify";
+    const rawVerdict = String(out?.status || raw?.result || raw?.status || "").toLowerCase().trim();
+    const score = typeof out?.score === "number" ? out.score : typeof raw?.score === "number" ? raw.score : undefined;
+
+    if (rawVerdict === "disposable" || raw?.disposable === true) {
+      return {
+        email: normalized,
+        passed: false,
+        status: "disposable",
+        score,
+        reason: "Disposable / temporary email address",
+        provider,
+      };
+    }
+
+    if (out?.valid === true || rawVerdict === "valid" || rawVerdict === "deliverable" || rawVerdict === "safe") {
+      return {
+        email: normalized,
+        passed: true,
+        status: rawVerdict === "accept_all" || rawVerdict === "catch_all" ? "accept_all" : "valid",
+        score,
+        reason:
+          rawVerdict === "accept_all" || rawVerdict === "catch_all"
+            ? "Verified mailbox (catch-all server)"
+            : "Verified deliverable mailbox",
+        provider,
+      };
+    }
+
+    if (out?.valid === false || rawVerdict === "invalid" || rawVerdict === "undeliverable" || rawVerdict === "bounced") {
+      return {
+        email: normalized,
+        passed: false,
+        status: "invalid",
+        score,
+        reason: "Mailbox rejected by mail server (undeliverable)",
+        provider,
+      };
+    }
+    // If inconclusive ("unknown" / undecided), fall through to explicit Hunter verifier below
+  } else if (routedRes.budgetExceeded) {
+    throw new Error(routedRes.error || "Treg verification budget limit reached");
+  }
+
+  // 2. Fallback: Explicit `hunter.people.email.verify` (SMTP, MX, catch-all & disposable checks)
+  // Hunter may return HTTP 202 while SMTP check is still settling; poll up to 3 times.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const hunterRes = await tregCall<any>(TREG_ENDPOINTS.hunterEmailVerify, {
+      method: "GET",
+      maxCost,
+      query: { email: normalized },
+    });
+
+    if (hunterRes.status === 202 && attempt < 2) {
+      await new Promise((r) => setTimeout(r, 1500));
+      continue;
+    }
+
+    if (hunterRes.budgetExceeded) {
+      throw new Error(hunterRes.error || "Treg verification budget limit reached");
+    }
+
+    if (hunterRes.ok && hunterRes.data) {
+      const h = hunterRes.data?.data || hunterRes.data?.output || hunterRes.data;
+      const status = String(h?.status || h?.result || "unknown").toLowerCase().trim();
+      const score = typeof h?.score === "number" ? h.score : undefined;
+
+      if (status === "disposable" || h?.disposable === true) {
+        return {
+          email: normalized,
+          passed: false,
+          status: "disposable",
+          score,
+          reason: "Disposable email address detected by Hunter",
+          provider: "hunter.people.email.verify",
+        };
+      }
+
+      if (status === "valid" || status === "webmail") {
+        const mxOk = h?.mx_records !== false;
+        return {
+          email: normalized,
+          passed: mxOk,
+          status: mxOk ? "valid" : "invalid",
+          score,
+          reason: mxOk ? "Verified via Hunter SMTP & MX check" : "Domain has no valid MX mail records",
+          provider: "hunter.people.email.verify",
+        };
+      }
+
+      if (status === "accept_all") {
+        const acceptable = h?.mx_records !== false && h?.smtp_server !== false && (score === undefined || score >= 65);
+        return {
+          email: normalized,
+          passed: acceptable,
+          status: "accept_all",
+          score,
+          reason: acceptable
+            ? "Active corporate catch-all server (MX & SMTP verified)"
+            : "Low-confidence catch-all address",
+          provider: "hunter.people.email.verify",
+        };
+      }
+
+      if (status === "invalid") {
+        return {
+          email: normalized,
+          passed: false,
+          status: "invalid",
+          score,
+          reason: h?.mx_records === false ? "No valid MX records on domain" : "Mailbox rejected by SMTP check",
+          provider: "hunter.people.email.verify",
+        };
+      }
+
+      return {
+        email: normalized,
+        passed: false,
+        status: "unknown",
+        score,
+        reason: "Could not confirm mailbox deliverability",
+        provider: "hunter.people.email.verify",
+      };
+    }
+    break;
+  }
+
+  return {
+    email: normalized,
+    passed: false,
+    status: "unknown",
+    reason: routedRes.error || "Unable to verify email deliverability",
+    provider: "treg",
+  };
+}
+
