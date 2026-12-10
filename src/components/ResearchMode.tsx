@@ -4,6 +4,8 @@ import { useFirebase } from './FirebaseProvider';
 import { db } from '@/src/lib/firebase';
 import { collection, addDoc, serverTimestamp, setDoc, doc, query as fsQuery, onSnapshot, deleteDoc, getDocs, where, updateDoc } from 'firebase/firestore';
 import { normalizeName, normalizeDomain, isLeadMatch, isClaimExpired } from '@/src/lib/leadMatching';
+import ShowPicker from './ShowPicker';
+import { ShowRef, showFields } from '@/src/lib/show';
 import { 
   Search, 
   MapPin, 
@@ -399,6 +401,8 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
 
   const [projects, setProjects] = useState<any[]>([]);
   const [isTransferDropdownOpen, setIsTransferDropdownOpen] = useState(false);
+  const [showTagOpen, setShowTagOpen] = useState(false);
+  const [showTagValue, setShowTagValue] = useState<ShowRef | null>(null);
   const [claimedLeads, setClaimedLeads] = useState<ClaimedLead[]>([]);
 
   useEffect(() => {
@@ -470,7 +474,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
               contacts: [],
               searchType: cueItem.searchType || 'event',
               isSandbox: cueItem.isSandbox || false,
-              ...(cueItem.show ? { show: cueItem.show } : {}),
+              ...showFields(cueItem),
             };
           }
         } else if (leftActiveTab === 'scans') {
@@ -516,12 +520,9 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
   // Updates the lead everywhere it lives in this project (cue, scans, pipeline)
   // plus the user's matching claimed_leads record, so leads imported before
   // show tracking existed can be backfilled in bulk.
-  const handleBulkSetShow = async () => {
+  const handleBulkSetShow = async (picked: ShowRef) => {
     if (!user || !activeProjectId || selectedListItems.length === 0) return;
-
-    const input = prompt(`Which show are these ${selectedListItems.length} leads from? (e.g. NRF 2027)\nLeave blank to cancel.`);
-    const show = input?.trim().slice(0, 120);
-    if (!show) return;
+    const showData = showFields(picked);
 
     setLoading(true);
     try {
@@ -540,13 +541,13 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
       const base = ['users', user.uid, 'projects', activeProjectId] as const;
       const updates: Promise<unknown>[] = [];
       for (const c of researchCue) {
-        if (names.has(c.eventName.toLowerCase())) updates.push(updateDoc(doc(db, ...base, 'research_cue', c.cueId), { show }));
+        if (names.has(c.eventName.toLowerCase())) updates.push(updateDoc(doc(db, ...base, 'research_cue', c.cueId), showData));
       }
       for (const sc of scannedList) {
-        if (names.has((sc.eventName || '').toLowerCase())) updates.push(updateDoc(doc(db, ...base, 'scans', sc.scanId), { show }));
+        if (names.has((sc.eventName || '').toLowerCase())) updates.push(updateDoc(doc(db, ...base, 'scans', sc.scanId), showData));
       }
       for (const ev of savedEvents) {
-        if (names.has(ev.eventName.toLowerCase())) updates.push(updateDoc(doc(db, ...base, 'events', ev.eventId), { show }));
+        if (names.has(ev.eventName.toLowerCase())) updates.push(updateDoc(doc(db, ...base, 'events', ev.eventId), showData));
       }
       await Promise.all(updates);
 
@@ -555,16 +556,18 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
         const matches = claimSnap.docs.filter(d =>
           websites.some(w => isLeadMatch(w, { eventName: d.data().eventName, website: d.data().website }))
         );
-        await Promise.all(matches.map(d => updateDoc(d.ref, { show })));
+        await Promise.all(matches.map(d => updateDoc(d.ref, showData)));
       } catch (err) {
         console.warn('Failed to tag claimed_leads with show:', err);
       }
 
       if (result && names.has(result.eventName.toLowerCase())) {
-        setResult({ ...result, show });
+        setResult({ ...result, ...showData });
       }
       setSelectedListItems([]);
       setListSelectMode(false);
+      setShowTagOpen(false);
+      setShowTagValue(null);
     } catch (e) {
       console.error(e);
       alert('Error setting show on the selected leads');
@@ -600,7 +603,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
               contacts: [],
               searchType: cueItem.searchType || 'event',
               isSandbox: cueItem.isSandbox || false,
-              ...(cueItem.show ? { show: cueItem.show } : {}),
+              ...showFields(cueItem),
             };
             cueIdToDelete = cueItem.cueId;
             const scanInList = scannedList.find(s => s.eventName.toLowerCase() === cueItem.eventName.toLowerCase());
@@ -643,7 +646,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
             searchType: itemToTransfer.searchType || 'event',
             yearFounded: itemToTransfer.yearFounded || '',
             isSandbox: itemToTransfer.isSandbox || false,
-            ...(itemToTransfer.show ? { show: itemToTransfer.show } : {}),
+            ...showFields(itemToTransfer),
             createdAt: serverTimestamp()
           }, { merge: true });
 
@@ -1455,7 +1458,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
         searchType: result.searchType || 'event',
         yearFounded: result.yearFounded || '',
         isSandbox: result.isSandbox || false,
-        ...(result.show ? { show: result.show } : {}),
+        ...showFields(result),
         createdAt: serverTimestamp()
       }, { merge: true });
 
@@ -1900,7 +1903,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
         website: data.website || existing.website,
         logoUrl: data.logoUrl || existing.logoUrl,
         yearFounded: data.yearFounded || existing.yearFounded,
-        ...((data.show || existing.show) ? { show: existing.show || data.show } : {}),
+        ...showFields(existing.show ? existing : data),
       }, { merge: true });
     } catch (err) {
       console.error('Failed to sync scan to pipeline:', err);
@@ -1909,13 +1912,15 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
 
   // A re-scan returns fresh AI data with no show attached; recover the show the
   // lead was imported or tagged with so it isn't lost on the way to the Pipeline.
-  const getShowForLead = (eventName: string, fallback?: string): string => {
-    if (fallback) return fallback;
+  const getShowForLead = (eventName: string, fallback?: { show?: string; showId?: string }) => {
+    if (fallback?.show) return showFields(fallback);
     const key = eventName.toLowerCase();
-    return scannedList.find(s => s.eventName.toLowerCase() === key)?.show
-      || savedEvents.find(e => e.eventName.toLowerCase() === key)?.show
-      || researchCue.find(c => c.eventName.toLowerCase() === key)?.show
-      || '';
+    const src = [
+      scannedList.find(s => s.eventName.toLowerCase() === key),
+      savedEvents.find(e => e.eventName.toLowerCase() === key),
+      researchCue.find(c => c.eventName.toLowerCase() === key),
+    ].find(x => x?.show);
+    return showFields(src);
   };
 
   const saveToScans = async (data: ResearchResult) => {
@@ -1936,7 +1941,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
         searchType: data.searchType || 'event',
         yearFounded: data.yearFounded || '',
         isSandbox: data.isSandbox || false,
-        ...(data.show ? { show: data.show } : {}),
+        ...showFields(data),
         createdAt: serverTimestamp()
       }, { merge: true });
     } catch (err) {
@@ -2088,10 +2093,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
         if (manualContacts.length > 0) {
           data.contacts = [...(data.contacts || []), ...manualContacts];
         }
-        if (!data.show) {
-          const carriedShow = getShowForLead(item.eventName, item.show);
-          if (carriedShow) data.show = carriedShow;
-        }
+        if (!data.show) Object.assign(data, getShowForLead(item.eventName, item));
         setResult(data);
         await saveToScans(data);
         await syncScanToPipeline(data);
@@ -2138,10 +2140,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
       if (manualContacts.length > 0) {
         data.contacts = [...(data.contacts || []), ...manualContacts];
       }
-      if (!data.show) {
-        const carriedShow = getShowForLead(item.eventName, item.show);
-        if (carriedShow) data.show = carriedShow;
-      }
+      if (!data.show) Object.assign(data, getShowForLead(item.eventName, item));
       setResult(data);
       await saveToScans(data);
       await syncScanToPipeline(data);
@@ -2210,7 +2209,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
         try {
           await new Promise(resolve => setTimeout(resolve, 800));
           const data = getSimulatedResult(name, searchType);
-          if (!data.show) { const sh = getShowForLead(name, item.show); if (sh) data.show = sh; }
+          if (!data.show) Object.assign(data, getShowForLead(name, item));
           fetchedResults.push(data);
           await saveToScans(data);
           await syncScanToPipeline(data);
@@ -2238,7 +2237,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
         });
         const data = await response.json();
         if (data && !data.error) {
-          if (!data.show) { const sh = getShowForLead(name, item.show); if (sh) data.show = sh; }
+          if (!data.show) Object.assign(data, getShowForLead(name, item));
           fetchedResults.push(data);
           await saveToScans(data);
           await syncScanToPipeline(data);
@@ -2352,7 +2351,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
         await Promise.all(matches.map(d => updateDoc(d.ref, {
           eventDate: result.date || '',
           website: result.website || d.data().website || '',
-          ...(result.show ? { show: result.show } : {}),
+          ...showFields(result),
         })));
       } catch (err) {
         console.warn("Failed to sync eventDate to claimed_leads:", err);
@@ -2390,7 +2389,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
             contacts: [],
             searchType: next.searchType || 'event',
             isSandbox: false,
-            ...(next.show ? { show: next.show } : {}),
+            ...showFields(next),
           });
         }
       } else {
@@ -2867,7 +2866,7 @@ Pro Event Research Team`;
         });
         const data = await response.json();
         if (data && !data.error) {
-          if (!data.show) { const sh = getShowForLead(name, item.show); if (sh) data.show = sh; }
+          if (!data.show) Object.assign(data, getShowForLead(name, item));
           fetchedResults.push(data);
           await saveToScans(data);
           await syncScanToPipeline(data);
@@ -3115,7 +3114,7 @@ Pro Event Research Team`;
                 <button
                   type="button"
                   disabled={selectedListItems.length === 0 || loading}
-                  onClick={handleBulkSetShow}
+                  onClick={() => { setShowTagValue(null); setShowTagOpen(true); }}
                   title="Tag the selected leads with the show they came from"
                   className="flex-1 py-1.5 px-2 bg-gradient-to-b from-indigo-500 to-indigo-600 hover:from-indigo-400 hover:to-indigo-500 text-white font-bold rounded-xl text-[10px] transition-all disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 shadow"
                 >
@@ -3168,6 +3167,29 @@ Pro Event Research Team`;
                       </div>
                     </>
                   )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {showTagOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => !loading && setShowTagOpen(false)}>
+              <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0e0f14] p-4 flex flex-col gap-3 shadow-2xl" onClick={e => e.stopPropagation()}>
+                <div>
+                  <h3 className="text-sm font-bold text-white">Set show for {selectedListItems.length} lead{selectedListItems.length !== 1 ? 's' : ''}</h3>
+                  <p className="text-[10px] text-slate-400 mt-0.5">Links the selected leads (and your matching claimed leads) to the show's record.</p>
+                </div>
+                <ShowPicker value={showTagValue} onChange={setShowTagValue} autoFocus />
+                <div className="flex gap-2 justify-end">
+                  <button type="button" onClick={() => setShowTagOpen(false)} disabled={loading} className="px-3 py-1.5 rounded-xl text-[11px] text-slate-300 hover:text-white border border-white/10 cursor-pointer">Cancel</button>
+                  <button
+                    type="button"
+                    disabled={!showTagValue || loading}
+                    onClick={() => showTagValue && handleBulkSetShow(showTagValue)}
+                    className="px-3 py-1.5 rounded-xl text-[11px] font-bold bg-indigo-500 hover:bg-indigo-400 text-white disabled:opacity-40 cursor-pointer"
+                  >
+                    {loading ? 'Saving…' : 'Set Show'}
+                  </button>
                 </div>
               </div>
             </div>

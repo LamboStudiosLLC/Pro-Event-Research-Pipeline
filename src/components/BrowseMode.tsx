@@ -3,6 +3,8 @@ import { useFirebase } from './FirebaseProvider';
 import { db } from '@/src/lib/firebase';
 import { collection, addDoc, serverTimestamp, doc, query as fsQuery, onSnapshot, deleteDoc, getDocs, where, writeBatch } from 'firebase/firestore';
 import { cn } from '@/src/lib/utils';
+import ShowPicker from './ShowPicker';
+import { ShowRef, showFields } from '@/src/lib/show';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 import {
@@ -79,8 +81,6 @@ interface ParsedImportRow {
   contactEmail: string;
   contactRole: string;
   searchType: 'event' | 'vendor';
-  // Trade show / event the vendor was sourced from (vendor imports only)
-  show: string;
   isDuplicate: boolean;
 }
 
@@ -281,9 +281,9 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
   const [isDragging, setIsDragging] = useState(false);
   const [showFormatGuide, setShowFormatGuide] = useState(false);
   const [importType, setImportType] = useState<'event' | 'vendor'>('event');
-  // Show the uploaded vendors belong to (e.g. "NRF 2027"). Applied to every row
-  // that doesn't carry its own Show column.
-  const [importShow, setImportShow] = useState('');
+  // Show the uploaded vendors belong to, linked to its claimed_leads record.
+  // Required for vendor imports.
+  const [importShow, setImportShow] = useState<ShowRef | null>(null);
 
   const minPct = (minAttendance - 10) / (150000 - 10);
   const maxPct = (maxAttendance - 10) / (150000 - 10);
@@ -582,15 +582,11 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
           const contactEmail = get(row, 'Contact Person Email', 'Contact Email', 'Email');
           const contactRole = get(row, 'Contact Person Designation', 'Designation', 'Role');
 
-          const show = isVendor
-            ? get(row, 'Show', 'Show Name', 'Trade Show', 'Exhibiting At', 'Exhibitor At')
-            : '';
-
           const isDuplicate = activeClaimedLeads.some(cl =>
             isLeadMatch({ eventName, website }, { eventName: cl.eventName, website: cl.website })
           );
 
-          return { eventName, website, servicesOffered, location, date, contactName, contactEmail, contactRole, searchType: importType, show, isDuplicate };
+          return { eventName, website, servicesOffered, location, date, contactName, contactEmail, contactRole, searchType: importType, isDuplicate };
         })
         .filter((r): r is NonNullable<typeof r> => r !== null) as ParsedImportRow[];
 
@@ -606,6 +602,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
   const handleConfirmImport = async () => {
     const toImport = importRows.filter(r => !r.isDuplicate);
     if (!user || toImport.length === 0) return;
+    if (importType === 'vendor' && !importShow) return;
 
     let targetProjectId = activeProjectId;
     if (!targetProjectId) {
@@ -631,8 +628,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
       const batch = writeBatch(db);
 
       for (const row of chunk) {
-        const show = row.searchType === 'vendor' ? (row.show || importShow.trim()) : '';
-        const showField = show ? { show } : {};
+        const showField = row.searchType === 'vendor' ? showFields(importShow) : {};
         const contacts = row.contactName
           ? [{ name: row.contactName, role: row.contactRole, email: row.contactEmail, contactInfo: row.contactEmail }]
           : [];
@@ -694,7 +690,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
 
   const resetImport = () => {
     setImportRows([]);
-    setImportShow('');
+    setImportShow(null);
     setImportStatus('idle');
     setImportProgress(0);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1341,17 +1337,10 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                   </div>
                 </div>
                 {importType === 'vendor' && (
-                  <div className="space-y-1.5 max-w-sm">
-                    <label className="text-[10px] uppercase tracking-wider text-slate-500 font-bold block">Which show are these vendors from?</label>
-                    <input
-                      type="text"
-                      value={importShow}
-                      onChange={e => setImportShow(e.target.value)}
-                      placeholder="e.g. NRF 2027"
-                      maxLength={120}
-                      className="w-full bg-zinc-950/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50"
-                    />
-                    <p className="text-[10px] text-slate-500">Saved on every vendor in this file. A <span className="font-mono bg-white/5 px-1 rounded">Show</span> column in the file wins for that row.</p>
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] uppercase tracking-wider text-slate-500 font-bold block">Which show are these vendors from? <span className="text-amber-400">*</span></label>
+                    <ShowPicker value={importShow} onChange={setImportShow} />
+                    <p className="text-[10px] text-slate-500">Pick a show that's already claimed, or search for it and claim it here. Every vendor in the file gets linked to it.</p>
                   </div>
                 )}
                 <div
@@ -1410,7 +1399,6 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                               <li><span className="text-slate-300">Headquarters City</span> — or <span className="font-mono bg-white/5 px-1 rounded">Location</span></li>
                               <li><span className="text-slate-300">Country</span></li>
                               <li><span className="text-slate-300">Vendor Categories</span> — or <span className="font-mono bg-white/5 px-1 rounded">Categories</span>, <span className="font-mono bg-white/5 px-1 rounded">Sector</span></li>
-                              <li><span className="text-slate-300">Show</span> — or <span className="font-mono bg-white/5 px-1 rounded">Show Name</span>, <span className="font-mono bg-white/5 px-1 rounded">Trade Show</span> (optional; overrides the show box)</li>
                             </ul>
                           ) : (
                             <ul className="space-y-1">
@@ -1471,25 +1459,15 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                     </div>
                   </div>
 
-                  {importType === 'vendor' && (() => {
-                    const missingShow = !importShow.trim() && importRows.some(r => !r.show);
-                    return (
-                      <div className={cn("shrink-0 flex flex-col gap-1.5 p-3 rounded-xl border", missingShow ? "bg-amber-500/5 border-amber-500/20" : "bg-white/[0.02] border-white/10")}>
-                        <label className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Show for these vendors</label>
-                        <input
-                          type="text"
-                          value={importShow}
-                          onChange={e => setImportShow(e.target.value)}
-                          placeholder="e.g. NRF 2027"
-                          maxLength={120}
-                          className="w-full max-w-sm bg-zinc-950/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder:text-slate-600 focus:outline-none focus:border-primary/50"
-                        />
-                        {missingShow && (
-                          <p className="text-[10px] text-amber-300">No show set. These vendors won't be linked to a show unless you add one.</p>
-                        )}
-                      </div>
-                    );
-                  })()}
+                  {importType === 'vendor' && (
+                    <div className={cn("shrink-0 flex flex-col gap-1.5 p-3 rounded-xl border", !importShow ? "bg-amber-500/5 border-amber-500/20" : "bg-white/[0.02] border-white/10")}>
+                      <label className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Show for these vendors <span className="text-amber-400">*</span></label>
+                      <ShowPicker value={importShow} onChange={setImportShow} />
+                      {!importShow && (
+                        <p className="text-[10px] text-amber-300">Pick the show before importing.</p>
+                      )}
+                    </div>
+                  )}
 
                   {importRows.length === 0 && (
                     <div className="flex items-start gap-2.5 p-3 bg-amber-500/5 border border-amber-500/20 rounded-xl shrink-0">
@@ -1555,7 +1533,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                     </button>
                     <button
                       type="button"
-                      disabled={toImport === 0}
+                      disabled={toImport === 0 || (importType === 'vendor' && !importShow)}
                       onClick={handleConfirmImport}
                       className="flex-1 flex items-center justify-center gap-2 bg-gradient-to-r from-primary/80 to-primary text-black py-2 px-4 rounded-xl font-bold cursor-pointer hover:from-primary hover:to-primary/95 text-xs transition-all disabled:opacity-50 disabled:pointer-events-none border border-primary/20"
                     >
