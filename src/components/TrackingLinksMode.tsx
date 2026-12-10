@@ -25,6 +25,9 @@ const SITES = [
     name: 'ClipTrade',
     pages: [
       { label: 'Homepage', url: 'https://www.cliptrade.io/landing' },
+      { label: 'About', url: 'https://www.cliptrade.io/about' },
+      { label: 'About (organizers)', url: 'https://www.cliptrade.io/about/organizers' },
+      { label: 'About (exhibitors)', url: 'https://www.cliptrade.io/about/exhibitors' },
       { label: 'Pricing (show organizers)', url: 'https://www.cliptrade.io/pricing' },
       { label: 'Pricing (exhibitors)', url: 'https://www.cliptrade.io/pricing-exhibitors' },
       { label: 'Pitch deck', url: 'https://www.cliptrade.io/pitchdeck' },
