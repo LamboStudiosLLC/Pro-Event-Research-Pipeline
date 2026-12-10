@@ -877,6 +877,11 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
               <h5 className="font-semibold text-xs text-white hover:text-primary transition-colors truncate">
                 {event.eventName}
               </h5>
+              {event.show && (
+                <span className="inline-flex items-center text-[8px] font-bold uppercase tracking-wider bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 px-1.5 py-0.5 rounded-full" title="Show this lead was sourced from">
+                  {event.show}
+                </span>
+              )}
               {isSold && (
                 <span className="inline-flex items-center gap-1 text-[8px] font-bold uppercase tracking-wider bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 px-1.5 py-0.5 rounded-full shadow-sm">
                   <Crown className="h-2.5 w-2.5 text-amber-400" />

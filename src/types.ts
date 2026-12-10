@@ -30,6 +30,8 @@ export interface ResearchResult {
   searchType?: 'event' | 'vendor';
   yearFounded?: string;
   isSandbox?: boolean;
+  // Trade show / event a vendor lead was sourced from (e.g. "NRF 2027")
+  show?: string;
 }
 
 export type ResponseOutcome = 'Interested' | 'Maybe' | 'Not Interested';
@@ -67,6 +69,7 @@ export interface ResearchCueItem {
   searchType: 'event' | 'vendor';
   createdAt: any;
   isSandbox?: boolean;
+  show?: string;
 }
 
 export type Mode = 'browse' | 'research' | 'pipeline' | 'admin' | 'templates' | 'leaderboard' | 'metrics' | 'traffic' | 'links';
@@ -98,6 +101,7 @@ export interface ClaimedLead {
   responseOutcome?: ResponseOutcome | null;
   contactedAt?: any;
   eventDate?: string;
+  show?: string;
   isSold?: boolean;
   isClient?: boolean;
   accountManagerId?: string;
