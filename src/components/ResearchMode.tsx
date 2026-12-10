@@ -5,7 +5,7 @@ import { db } from '@/src/lib/firebase';
 import { collection, addDoc, serverTimestamp, setDoc, doc, query as fsQuery, onSnapshot, deleteDoc, getDocs, where, updateDoc } from 'firebase/firestore';
 import { normalizeName, normalizeDomain, isLeadMatch, isClaimExpired } from '@/src/lib/leadMatching';
 import ShowPicker from './ShowPicker';
-import { ShowRef, showFields } from '@/src/lib/show';
+import { showFields } from '@/src/lib/show';
 import { 
   Search, 
   MapPin, 
@@ -402,7 +402,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
   const [projects, setProjects] = useState<any[]>([]);
   const [isTransferDropdownOpen, setIsTransferDropdownOpen] = useState(false);
   const [showTagOpen, setShowTagOpen] = useState(false);
-  const [showTagValue, setShowTagValue] = useState<ShowRef | null>(null);
+  const [showTagValue, setShowTagValue] = useState<string | null>(null);
   const [claimedLeads, setClaimedLeads] = useState<ClaimedLead[]>([]);
 
   useEffect(() => {
@@ -520,9 +520,9 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
   // Updates the lead everywhere it lives in this project (cue, scans, pipeline)
   // plus the user's matching claimed_leads record, so leads imported before
   // show tracking existed can be backfilled in bulk.
-  const handleBulkSetShow = async (picked: ShowRef) => {
+  const handleBulkSetShow = async (picked: string) => {
     if (!user || !activeProjectId || selectedListItems.length === 0) return;
-    const showData = showFields(picked);
+    const showData = { show: picked };
 
     setLoading(true);
     try {
@@ -1912,7 +1912,7 @@ const ResearchMode: React.FC<ResearchModeProps> = ({ activeProjectId, setActiveP
 
   // A re-scan returns fresh AI data with no show attached; recover the show the
   // lead was imported or tagged with so it isn't lost on the way to the Pipeline.
-  const getShowForLead = (eventName: string, fallback?: { show?: string; showId?: string }) => {
+  const getShowForLead = (eventName: string, fallback?: { show?: string }) => {
     if (fallback?.show) return showFields(fallback);
     const key = eventName.toLowerCase();
     const src = [
@@ -3177,7 +3177,7 @@ Pro Event Research Team`;
               <div className="w-full max-w-md rounded-2xl border border-white/10 bg-[#0e0f14] p-4 flex flex-col gap-3 shadow-2xl" onClick={e => e.stopPropagation()}>
                 <div>
                   <h3 className="text-sm font-bold text-white">Set show for {selectedListItems.length} lead{selectedListItems.length !== 1 ? 's' : ''}</h3>
-                  <p className="text-[10px] text-slate-400 mt-0.5">Links the selected leads (and your matching claimed leads) to the show's record.</p>
+                  <p className="text-[10px] text-slate-400 mt-0.5">Tags the selected leads, and your matching claimed leads, with this show.</p>
                 </div>
                 <ShowPicker value={showTagValue} onChange={setShowTagValue} autoFocus />
                 <div className="flex gap-2 justify-end">

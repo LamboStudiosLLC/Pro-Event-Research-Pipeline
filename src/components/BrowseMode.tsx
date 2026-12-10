@@ -4,7 +4,7 @@ import { db } from '@/src/lib/firebase';
 import { collection, addDoc, serverTimestamp, doc, query as fsQuery, onSnapshot, deleteDoc, getDocs, where, writeBatch } from 'firebase/firestore';
 import { cn } from '@/src/lib/utils';
 import ShowPicker from './ShowPicker';
-import { ShowRef, showFields } from '@/src/lib/show';
+import { showFields } from '@/src/lib/show';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 import {
@@ -281,9 +281,8 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
   const [isDragging, setIsDragging] = useState(false);
   const [showFormatGuide, setShowFormatGuide] = useState(false);
   const [importType, setImportType] = useState<'event' | 'vendor'>('event');
-  // Show the uploaded vendors belong to, linked to its claimed_leads record.
-  // Required for vendor imports.
-  const [importShow, setImportShow] = useState<ShowRef | null>(null);
+  // Show the uploaded vendors belong to (e.g. "NRF 2026"). Required for vendor imports.
+  const [importShow, setImportShow] = useState<string | null>(null);
 
   const minPct = (minAttendance - 10) / (150000 - 10);
   const maxPct = (maxAttendance - 10) / (150000 - 10);
@@ -628,7 +627,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
       const batch = writeBatch(db);
 
       for (const row of chunk) {
-        const showField = row.searchType === 'vendor' ? showFields(importShow) : {};
+        const showField = row.searchType === 'vendor' ? showFields(importShow ? { show: importShow } : null) : {};
         const contacts = row.contactName
           ? [{ name: row.contactName, role: row.contactRole, email: row.contactEmail, contactInfo: row.contactEmail }]
           : [];
@@ -1340,7 +1339,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                   <div className="space-y-1.5">
                     <label className="text-[10px] uppercase tracking-wider text-slate-500 font-bold block">Which show are these vendors from? <span className="text-amber-400">*</span></label>
                     <ShowPicker value={importShow} onChange={setImportShow} />
-                    <p className="text-[10px] text-slate-500">Pick a show that's already claimed, or search for it and claim it here. Every vendor in the file gets linked to it.</p>
+                    <p className="text-[10px] text-slate-500">Pick a show already in use so everyone shares the same name, or type a new one. Every vendor in the file gets tagged with it.</p>
                   </div>
                 )}
                 <div
