@@ -12,6 +12,7 @@ interface Week extends Totals {
   emailSessions: number;
 }
 interface TrafficData {
+  siteLabel: string;
   outreachCampaign: string;
   startDate: string;
   generatedAt: string;
@@ -22,6 +23,11 @@ interface TrafficData {
 }
 
 const RANGES = [4, 12, 26];
+const SITES = [
+  { id: 'druid', name: 'Druid', label: 'druid-productions.com', leads: 'contact form submissions' },
+  { id: 'cliptrade', name: 'ClipTrade', label: 'cliptrade.io', leads: 'partnership and quote request forms' },
+] as const;
+type SiteId = (typeof SITES)[number]['id'];
 const fmtWeek = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const label = (v: string) => (v === '(not set)' || v === '' ? '—' : v);
@@ -58,7 +64,9 @@ const BreakdownTable: React.FC<{ title: string; rows: (Totals & { name: string }
 
 const WebsiteTrafficMode: React.FC<{ active: boolean }> = ({ active }) => {
   const { user } = useFirebase();
+  const [site, setSite] = useState<SiteId>('druid');
   const [weeks, setWeeks] = useState(12);
+  const siteInfo = SITES.find(s => s.id === site)!;
   const [data, setData] = useState<TrafficData | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -67,9 +75,10 @@ const WebsiteTrafficMode: React.FC<{ active: boolean }> = ({ active }) => {
     if (!user) return;
     setLoading(true);
     setError('');
+    setData(null);
     try {
       const idToken = await user.getIdToken();
-      const res = await fetch(`/api/admin/website-traffic?weeks=${weeks}`, {
+      const res = await fetch(`/api/admin/website-traffic?site=${site}&weeks=${weeks}`, {
         headers: { Authorization: `Bearer ${idToken}` },
       });
       const body = await res.json().catch(() => ({} as any));
@@ -80,7 +89,7 @@ const WebsiteTrafficMode: React.FC<{ active: boolean }> = ({ active }) => {
     } finally {
       setLoading(false);
     }
-  }, [user, weeks]);
+  }, [user, weeks, site]);
 
   // Fetch only once the tab is opened (all modes stay mounted).
   useEffect(() => { if (active) load(); }, [active, load]);
@@ -104,10 +113,25 @@ const WebsiteTrafficMode: React.FC<{ active: boolean }> = ({ active }) => {
             <BarChart3 className="h-5 w-5 text-primary" />Website Traffic
           </h2>
           <p className="text-sm text-slate-400 mt-0.5">
-            druid-productions.com, per week. Outreach = links tagged <code className="text-slate-300">utm_campaign={data?.outreachCampaign ?? 'sales-outreach'}</code>.
+            {siteInfo.label}, per week. Outreach = links tagged <code className="text-slate-300">utm_campaign={data?.outreachCampaign ?? 'sales-outreach'}</code>.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <div className="flex bg-zinc-900/80 rounded-full p-1 border border-white/5">
+            {SITES.map(s => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setSite(s.id)}
+                className={cn(
+                  'px-3 py-1 text-xs rounded-full transition-all cursor-pointer',
+                  site === s.id ? 'bg-primary/20 text-primary ring-1 ring-primary/50' : 'text-slate-400 hover:text-white'
+                )}
+              >
+                {s.name}
+              </button>
+            ))}
+          </div>
           <div className="flex bg-zinc-900/80 rounded-full p-1 border border-white/5">
             {RANGES.map(r => (
               <button
@@ -151,7 +175,7 @@ const WebsiteTrafficMode: React.FC<{ active: boolean }> = ({ active }) => {
             {[
               { icon: Globe, label: 'Sessions', value: totals.sessions, color: 'text-primary' },
               { icon: Mail, label: 'From outreach', value: totals.outreach, color: 'text-primary' },
-              { icon: MousePointerClick, label: 'Contact form leads', value: totals.leads, color: 'text-green-400' },
+              { icon: MousePointerClick, label: 'Form leads', value: totals.leads, color: 'text-green-400' },
               { icon: MousePointerClick, label: 'Leads from outreach', value: totals.outreachLeads, color: 'text-green-400' },
             ].map(c => (
               <div key={c.label} className="glass rounded-2xl p-4 border border-white/10">
@@ -219,7 +243,7 @@ const WebsiteTrafficMode: React.FC<{ active: boolean }> = ({ active }) => {
           </div>
 
           <p className="text-xs text-slate-500">
-            Source: Google Analytics 4, since {fmtWeek(data.startDate)}. Updated {new Date(data.generatedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}; refreshes at most every 10 minutes. Leads are contact form submissions (generate_lead).
+            Source: Google Analytics 4, since {fmtWeek(data.startDate)}. Updated {new Date(data.generatedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}; refreshes at most every 10 minutes. Leads are {siteInfo.leads} (generate_lead).
           </p>
         </>
       )}

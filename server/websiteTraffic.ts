@@ -2,12 +2,14 @@ import type { Express, Request, Response } from "express";
 import { getAdminDb } from "./firebaseAdmin.js";
 import { verifyFirebaseIdToken } from "./verifyIdToken.js";
 
-// GET /api/admin/website-traffic — weekly druid-productions.com traffic from the
+// GET /api/admin/website-traffic?site=druid|cliptrade — weekly traffic from the
 // GA4 Data API, so admins can see what each outreach push did to the site.
 //
 // Config (server env only):
-//   GA4_PROPERTY_ID        numeric GA4 property id (Admin → Property details),
-//                          NOT the G-XXXX measurement id.
+//   GA4_PROPERTY_ID        numeric GA4 property id for druid-productions.com
+//                          (Admin → Property details), NOT the G-XXXX measurement id.
+//   GA4_CLIPTRADE_PROPERTY_ID  same, for cliptrade.io. The same Google identity
+//                          below reads both, so it needs Viewer on both properties.
 //   GA4_SERVICE_ACCOUNT    optional service-account JSON on one line. If unset we
 //                          reuse the Firebase Admin credential (FIREBASE_SERVICE_ACCOUNT
 //                          or the Vercel WIF / ADC identity), so the only setup is
@@ -27,7 +29,13 @@ const CACHE_MS = 10 * 60 * 1000;
 
 type Row = { week: string; sourceMedium: string; campaign: string; rep: string; sessions: number; engaged: number; leads: number };
 
-let cache: { key: string; at: number; body: unknown } | null = null;
+const SITES = {
+  druid: { label: "druid-productions.com", envVar: "GA4_PROPERTY_ID" },
+  cliptrade: { label: "cliptrade.io", envVar: "GA4_CLIPTRADE_PROPERTY_ID" },
+} as const;
+type Site = keyof typeof SITES;
+
+const cache = new Map<string, { at: number; body: unknown }>();
 
 async function getAccessToken(): Promise<string> {
   const { GoogleAuth, Impersonated, BaseExternalAccountClient } = await import("google-auth-library");
@@ -198,16 +206,21 @@ export function registerWebsiteTrafficRoutes(app: Express) {
       const denied = await requireAdmin(req);
       if (denied) return res.status(denied === "Admins only" ? 403 : 401).json({ error: denied });
 
-      const propertyId = process.env.GA4_PROPERTY_ID;
+      const site: Site = req.query.site === "cliptrade" ? "cliptrade" : "druid";
+      const { label, envVar } = SITES[site];
+      const propertyId = process.env[envVar];
       if (!propertyId) {
-        return res.status(503).json({ error: "GA4_PROPERTY_ID is not set on the server", code: "not_configured" });
+        return res
+          .status(503)
+          .json({ error: `${envVar} is not set on the server, so ${label} traffic can't be shown yet`, code: "not_configured" });
       }
       const outreachCampaign = (process.env.GA4_OUTREACH_CAMPAIGN || "sales-outreach").toLowerCase();
       const weeks = Math.min(Math.max(Number(req.query.weeks) || 12, 1), 52);
 
       const cacheKey = `${propertyId}:${weeks}:${outreachCampaign}`;
-      if (cache && cache.key === cacheKey && Date.now() - cache.at < CACHE_MS) {
-        return res.json(cache.body);
+      const hit = cache.get(cacheKey);
+      if (hit && Date.now() - hit.at < CACHE_MS) {
+        return res.json(hit.body);
       }
 
       const { rows, startDate } = await fetchRows(propertyId, weeks);
@@ -230,6 +243,8 @@ export function registerWebsiteTrafficRoutes(app: Express) {
         .sort((a, b) => a.week.localeCompare(b.week));
 
       const body = {
+        site,
+        siteLabel: label,
         propertyId,
         outreachCampaign,
         startDate,
@@ -240,7 +255,7 @@ export function registerWebsiteTrafficRoutes(app: Express) {
         // utm_content on outreach links carries the rep's name.
         byRep: group(rows, (r) => (isOutreach(r) ? r.rep : null), "rep"),
       };
-      cache = { key: cacheKey, at: Date.now(), body };
+      cache.set(cacheKey, { at: Date.now(), body });
       res.json(body);
     } catch (e: any) {
       console.error("[admin/website-traffic]", e?.message ?? e);

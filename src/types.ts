@@ -69,7 +69,7 @@ export interface ResearchCueItem {
   isSandbox?: boolean;
 }
 
-export type Mode = 'browse' | 'research' | 'pipeline' | 'admin' | 'templates' | 'leaderboard' | 'metrics' | 'traffic';
+export type Mode = 'browse' | 'research' | 'pipeline' | 'admin' | 'templates' | 'leaderboard' | 'metrics' | 'traffic' | 'links';
 
 export type UserRole = 'salesperson' | 'admin';
 
