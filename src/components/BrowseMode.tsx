@@ -3,6 +3,8 @@ import { useFirebase } from './FirebaseProvider';
 import { db } from '@/src/lib/firebase';
 import { collection, addDoc, serverTimestamp, doc, query as fsQuery, onSnapshot, deleteDoc, getDocs, where, writeBatch } from 'firebase/firestore';
 import { cn } from '@/src/lib/utils';
+import ShowPicker from './ShowPicker';
+import { showFields } from '@/src/lib/show';
 import { motion, AnimatePresence } from 'motion/react';
 import * as XLSX from 'xlsx';
 import {
@@ -279,6 +281,8 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
   const [isDragging, setIsDragging] = useState(false);
   const [showFormatGuide, setShowFormatGuide] = useState(false);
   const [importType, setImportType] = useState<'event' | 'vendor'>('event');
+  // Show the uploaded vendors belong to (e.g. "NRF 2026"). Required for vendor imports.
+  const [importShow, setImportShow] = useState<string | null>(null);
 
   const minPct = (minAttendance - 10) / (150000 - 10);
   const maxPct = (maxAttendance - 10) / (150000 - 10);
@@ -597,6 +601,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
   const handleConfirmImport = async () => {
     const toImport = importRows.filter(r => !r.isDuplicate);
     if (!user || toImport.length === 0) return;
+    if (importType === 'vendor' && !importShow) return;
 
     let targetProjectId = activeProjectId;
     if (!targetProjectId) {
@@ -622,6 +627,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
       const batch = writeBatch(db);
 
       for (const row of chunk) {
+        const showField = row.searchType === 'vendor' ? showFields(importShow ? { show: importShow } : null) : {};
         const contacts = row.contactName
           ? [{ name: row.contactName, role: row.contactRole, email: row.contactEmail, contactInfo: row.contactEmail }]
           : [];
@@ -632,6 +638,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
           website: row.website,
           servicesOffered: row.servicesOffered,
           searchType: row.searchType,
+          ...showField,
           isSandbox: false,
           createdAt: serverTimestamp(),
         });
@@ -644,6 +651,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
           normalizedName: normalizeName(row.eventName),
           searchType: row.searchType,
           eventDate: row.date || '',
+          ...showField,
           claimedBy: user.uid,
           claimedByName: user.displayName || user.email || '',
           claimedAt: serverTimestamp(),
@@ -664,6 +672,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
           notes: '',
           actionNotes: [],
           searchType: row.searchType,
+          ...showField,
           yearFounded: '',
           isSandbox: false,
           createdAt: serverTimestamp(),
@@ -680,6 +689,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
 
   const resetImport = () => {
     setImportRows([]);
+    setImportShow(null);
     setImportStatus('idle');
     setImportProgress(0);
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1325,6 +1335,13 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                     ))}
                   </div>
                 </div>
+                {importType === 'vendor' && (
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] uppercase tracking-wider text-slate-500 font-bold block">Which show are these vendors from? <span className="text-amber-400">*</span></label>
+                    <ShowPicker value={importShow} onChange={setImportShow} />
+                    <p className="text-[10px] text-slate-500">Pick a show already in use so everyone shares the same name, or type a new one. Every vendor in the file gets tagged with it.</p>
+                  </div>
+                )}
                 <div
                   onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
                   onDragLeave={() => setIsDragging(false)}
@@ -1441,6 +1458,16 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                     </div>
                   </div>
 
+                  {importType === 'vendor' && (
+                    <div className={cn("shrink-0 flex flex-col gap-1.5 p-3 rounded-xl border", !importShow ? "bg-amber-500/5 border-amber-500/20" : "bg-white/[0.02] border-white/10")}>
+                      <label className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">Show for these vendors <span className="text-amber-400">*</span></label>
+                      <ShowPicker value={importShow} onChange={setImportShow} />
+                      {!importShow && (
+                        <p className="text-[10px] text-amber-300">Pick the show before importing.</p>
+                      )}
+                    </div>
+                  )}
+
                   {importRows.length === 0 && (
                     <div className="flex items-start gap-2.5 p-3 bg-amber-500/5 border border-amber-500/20 rounded-xl shrink-0">
                       <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
@@ -1505,7 +1532,7 @@ export default function BrowseMode({ activeProjectId, setMode }: BrowseModeProps
                     </button>
                     <button
                       type="button"
-                      disabled={toImport === 0}
+                      disabled={toImport === 0 || (importType === 'vendor' && !importShow)}
                       onClick={handleConfirmImport}
                       className="flex-1 flex items-center justify-center gap-2 bg-gradient-to-r from-primary/80 to-primary text-black py-2 px-4 rounded-xl font-bold cursor-pointer hover:from-primary hover:to-primary/95 text-xs transition-all disabled:opacity-50 disabled:pointer-events-none border border-primary/20"
                     >
