@@ -17,9 +17,10 @@ import {
   FileText,
   Trophy,
   BarChart3,
-  Link2,
   Settings,
+  Bot,
 } from 'lucide-react';
+import ClaudeConnectorModal from './ClaudeConnectorModal';
 import { cn } from '@/src/lib/utils';
 import { motion, AnimatePresence } from 'motion/react';
 import { AccountSettingsModal } from './AccountSettingsModal';
@@ -40,6 +41,7 @@ const Navigation: React.FC<NavigationProps> = ({ mode, setMode, activeProjectId,
   const [isProjectOpen, setIsProjectOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [showClaudeModal, setShowClaudeModal] = useState(false);
 
   const projectRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -214,19 +216,6 @@ const Navigation: React.FC<NavigationProps> = ({ mode, setMode, activeProjectId,
               </button>
             </>
           )}
-          <button
-            type="button"
-            onClick={() => setMode('links')}
-            className={cn(
-              "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
-              mode === 'links'
-                ? "bg-primary/20 text-primary border-primary/30"
-                : "bg-white/5 text-slate-300 border-white/10 hover:bg-white/10 hover:text-white"
-            )}
-          >
-            <Link2 className="h-3.5 w-3.5" />
-            Tracking Links
-          </button>
           {isAdmin && (
             <>
               <button
@@ -369,6 +358,14 @@ const Navigation: React.FC<NavigationProps> = ({ mode, setMode, activeProjectId,
                   Account Settings
                 </button>
                 <button
+                  type="button"
+                  onClick={() => { setIsProfileOpen(false); setShowClaudeModal(true); }}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-300 hover:bg-white/5 transition-all text-left font-medium cursor-pointer"
+                >
+                  <Bot className="h-4 w-4 text-slate-400" />
+                  Connect Claude
+                </button>
+                <button
                   onClick={() => logout()}
                   className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-slate-400 hover:bg-white/5 hover:text-red-400 transition-all text-left font-medium cursor-pointer"
                 >
@@ -385,6 +382,9 @@ const Navigation: React.FC<NavigationProps> = ({ mode, setMode, activeProjectId,
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
       />
+      <AnimatePresence>
+        {showClaudeModal && <ClaudeConnectorModal onClose={() => setShowClaudeModal(false)} />}
+      </AnimatePresence>
     </nav>
   );
 };

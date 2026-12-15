@@ -72,7 +72,7 @@ export interface ResearchCueItem {
   show?: string;
 }
 
-export type Mode = 'browse' | 'research' | 'pipeline' | 'admin' | 'templates' | 'leaderboard' | 'metrics' | 'traffic' | 'links';
+export type Mode = 'browse' | 'research' | 'pipeline' | 'admin' | 'templates' | 'leaderboard' | 'metrics' | 'traffic';
 
 export type UserRole = 'salesperson' | 'admin';
 

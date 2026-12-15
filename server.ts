@@ -1110,9 +1110,10 @@ if (!process.env.VERCEL) {
   // (api/extension) — nothing from the extension/firebase-admin graph is ever
   // imported here, so the core API can't be affected by it. The dynamic import
   // is guarded by !VERCEL so it never runs (or bundles into) the core function.
-  Promise.all([import("./server/extension.js"), import("./server/websiteTraffic.js")]).then(([{ registerExtensionRoutes }, { registerWebsiteTrafficRoutes }]) => {
+  Promise.all([import("./server/extension.js"), import("./server/websiteTraffic.js"), import("./server/mcp.js")]).then(([{ registerExtensionRoutes }, { registerWebsiteTrafficRoutes }, { registerMcpRoutes }]) => {
     registerExtensionRoutes(app, ai);
     registerWebsiteTrafficRoutes(app);
+    registerMcpRoutes(app, ai);
     return setupVite();
   }).then(() => {
     app.listen(PORT, "0.0.0.0", () => {
