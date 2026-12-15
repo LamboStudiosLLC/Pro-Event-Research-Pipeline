@@ -14,9 +14,8 @@ import { z } from "zod";
 import type { Firestore, DocumentReference } from "firebase-admin/firestore";
 import { getAdminDb } from "./firebaseAdmin.js";
 import { verifyFirebaseIdToken } from "./verifyIdToken.js";
+import { getTregConfig, waterfallEnrichContacts, discoverContactsViaTreg } from "./treg.js";
 import {
-  enrichContactsWaterfall,
-  findMoreContactsWithGemini,
   isEmailDomainValid,
   validDomainsFor,
   type Contact,
@@ -452,23 +451,25 @@ export function buildMcpServer(ctx: Ctx): McpServer {
   server.registerTool(
     "enrich_lead",
     {
-      title: "Enrich lead (waterfall)",
+      title: "Enrich lead (Treg waterfall)",
       description:
-        "Run the waterfall email enricher on a lead's contacts: LinkUp finds each contact's LinkedIn profile from name + company, then their email from the profile. " +
-        "Only contacts missing a LinkedIn URL or email are looked up. Saves results to the lead. Costs LinkUp credits. " +
-        "With find_more, first asks Gemini (web search) for up to 3 new contacts, adds them, and enriches those too.",
+        "Run the Treg waterfall enricher (the same one as Waterfall Enrich in the app) on a lead's contacts that are missing an email: " +
+        "it tries many B2B data providers cheapest-first for email, phone and LinkedIn, and verifies emails it finds. " +
+        "Contacts that already have an email are left alone. Saves results to the lead. Costs Treg credits. " +
+        "With find_more, first runs Treg people search for up to 3 new decision-makers, adds them, and enriches those too.",
       inputSchema: {
         project: z.string().optional(),
         lead: z.string().describe("Lead id, or its name"),
-        contact_indexes: z.array(z.number().int().min(0)).optional().describe("Only enrich these contacts (indexes from list_leads). Default: all"),
+        contact_indexes: z.array(z.number().int().min(0)).optional().describe("Only enrich these contacts (indexes from list_leads). Default: all missing an email"),
         find_more: z.boolean().optional().describe("Also look for up to 3 new contacts first. Default false"),
       },
     },
     safe(async ({ project, lead, contact_indexes, find_more }) => {
-      if (!process.env.LINKUP_API_KEY) throw new ToolError("LINKUP_API_KEY is not set on the server, so enrichment can't run.");
+      if (!getTregConfig().configured) throw new ToolError("TREG_TOKEN is not set on the server, so enrichment can't run.");
       const p = await resolveProject(ctx, project);
       const { ref, data } = await resolveLead(ctx, p.id, lead);
       const company = data.eventName ?? "";
+      const website = data.website ?? "";
       let contacts: Contact[] = Array.isArray(data.contacts) ? [...data.contacts] : [];
       const before = contacts.map((c) => ({ ...c }));
       const added: string[] = [];
@@ -477,15 +478,17 @@ export function buildMcpServer(ctx: Ctx): McpServer {
 
       if (find_more) {
         try {
-          const found = await findMoreContactsWithGemini(
-            ctx.ai,
-            company,
-            contacts.map((c) => c.name ?? "").filter(Boolean),
-            data.searchType === "vendor" ? "vendor" : "event"
-          );
-          for (const nc of found) {
+          const found = await discoverContactsViaTreg({
+            companyName: company,
+            website,
+            existingNames: contacts.map((c) => c.name ?? "").filter(Boolean),
+            searchType: data.searchType === "vendor" ? "vendor" : "event",
+            limit: 3,
+          });
+          warnings.push(...found.warnings);
+          for (const nc of found.contacts) {
             if (!nc.name) continue;
-            if (contacts.some((c) => (c.name ?? "").trim().toLowerCase() === nc.name!.trim().toLowerCase())) continue;
+            if (contacts.some((c) => (c.name ?? "").trim().toLowerCase() === nc.name.trim().toLowerCase())) continue;
             if (nc.email && domains.length && !isEmailDomainValid(nc.email, domains)) {
               warnings.push(`Dropped email ${nc.email} for ${nc.name} (domain doesn't match ${domains.join(", ")})`);
               nc.email = "";
@@ -503,18 +506,29 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       );
       // New contacts from find_more are always enriched.
       for (let i = before.length; i < contacts.length; i++) targets.add(i);
-      const toEnrich = contacts.map((c, i) => ({ c, i })).filter(({ c, i }) => targets.has(i) && c?.name && (!c.email || !c.social));
+      const toEnrich = contacts.map((c, i) => ({ c, i })).filter(({ c, i }) => targets.has(i) && c?.name && !c.email);
 
-      const enriched = await enrichContactsWaterfall(toEnrich.map((t) => t.c), company);
-      toEnrich.forEach(({ i }, k) => {
-        const n = enriched[k];
-        contacts[i] = { ...contacts[i], social: n.social || contacts[i].social || "", email: n.email || contacts[i].email || "" };
-        const email = contacts[i].email as string;
-        if (email && email !== before[i]?.email && domains.length && !isEmailDomainValid(email, domains)) {
-          warnings.push(`${contacts[i].name}: found ${email}, which doesn't match ${domains.join(", ")}. Kept it; double-check before sending.`);
-        }
-      });
+      if (toEnrich.length) {
+        const result = await waterfallEnrichContacts(toEnrich.map((t) => t.c as any), {
+          companyName: company,
+          website,
+          verifyEmails: true,
+        });
+        warnings.push(...result.warnings);
+        if (result.summary.budgetStopped) warnings.push("Treg spend limit reached; some contacts weren't looked up.");
+        toEnrich.forEach(({ i }, k) => {
+          const n = result.contacts[k];
+          if (!n) return;
+          contacts[i] = { ...contacts[i], ...n } as Contact;
+          const email = contacts[i].email as string;
+          if (email && email !== before[i]?.email && domains.length && !isEmailDomainValid(email, domains)) {
+            warnings.push(`${contacts[i].name}: found ${email}, which doesn't match ${domains.join(", ")}. Kept it; double-check before sending.`);
+          }
+        });
+      }
 
+      // Firestore rejects undefined fields; Treg results can carry some.
+      contacts = JSON.parse(JSON.stringify(contacts));
       await ref.update({ contacts });
 
       const changes = contacts.map((c, i) => ({
@@ -522,6 +536,8 @@ export function buildMcpServer(ctx: Ctx): McpServer {
         name: c.name,
         role: c.role ?? "",
         email: c.email ?? "",
+        emailStatus: (c.emailStatus as string) ?? null,
+        phone: c.phone ?? "",
         social: c.social ?? "",
         new: i >= before.length,
         foundEmail: !!c.email && c.email !== before[i]?.email,

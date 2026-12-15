@@ -7,7 +7,7 @@ exporting CSVs and flipping statuses by hand.
 It runs as its own Vercel function (`api/mcp/index.ts` → `server/mcpApp.ts` →
 `server/mcp.ts`), next to the Chrome extension API, using the same Firebase Admin
 credentials (`GOOGLE_WIF_CONFIG` / `FIREBASE_SERVICE_ACCOUNT`) and the same
-`LINKUP_API_KEY` and `GEMINI_API_KEY` the web app already has.
+`TREG_TOKEN` (and `GEMINI_API_KEY`) the web app already has.
 
 ## Tools
 
@@ -17,16 +17,16 @@ credentials (`GOOGLE_WIF_CONFIG` / `FIREBASE_SERVICE_ACCOUNT`) and the same
 | `list_leads` | Leads in a project, filter by status, type, name, has email |
 | `get_lead` | One lead with all contacts, every action note and its per-lead tracking links |
 | `add_leads` | Add events/vendors (+ contacts) as Initial and claim them. Skips duplicates in the project and leads someone else has claimed or retired |
-| `enrich_lead` | The waterfall enricher: LinkUp finds LinkedIn from name + company, then the email from LinkedIn. Only contacts missing one of those are looked up. `find_more` first asks Gemini for up to 3 new contacts. Saves to the lead |
+| `enrich_lead` | The Treg waterfall enricher, same as Waterfall Enrich in the app: many B2B providers, cheapest first, for email, phone and LinkedIn, with email verification. Only contacts missing an email are looked up. `find_more` first runs Treg people search for up to 3 new decision-makers. Saves to the lead |
 | `update_contact` | Add, edit or remove a contact (e.g. an email found elsewhere) |
 | `update_lead_status` | Initial / Contacted / Responded (+ outcome), optional note in the same call. Syncs `claimed_leads` and stamps `contactedAt` for the leaderboard, like the app |
 | `add_note` | Add a dated action note (newest first, also sets the general notes field, like the app) |
 
 Leads and projects can be passed by id or by name (`"ProMat"`, `"Acme Robotics"`).
 
-**Cost:** `enrich_lead` spends LinkUp credits (up to 2 calls per contact) and
-`find_more` one Gemini call with search grounding. Contacts that already have both
-an email and a LinkedIn URL cost nothing.
+**Cost:** `enrich_lead` spends Treg credits, capped per call by the same
+`TREG_MAX_COST_PER_CALL` as the app; misses on email lookups are free. `find_more`
+adds one Treg people search. Contacts that already have an email cost nothing.
 
 ## Auth: one key per rep
 
