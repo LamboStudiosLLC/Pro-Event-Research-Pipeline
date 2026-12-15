@@ -2,6 +2,14 @@
   "version": 2,
   "rewrites": [
     {
+      "source": "/api/mcp",
+      "destination": "/api/mcp/index.ts"
+    },
+    {
+      "source": "/api/mcp/:path*",
+      "destination": "/api/mcp/index.ts"
+    },
+    {
       "source": "/api/extension/:path*",
       "destination": "/api/extension/index.ts"
     },

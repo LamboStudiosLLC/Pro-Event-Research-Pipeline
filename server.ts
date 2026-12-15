@@ -2,6 +2,13 @@ import express from "express";
 import path from "path";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
+import {
+  enrichContactsWaterfall,
+  findMoreContactsWithGemini,
+  getBaseDomain,
+  isEmailDomainValid,
+  SOCIAL_AND_PLATFORM_DOMAINS,
+} from "./server/enrichment.js";
 
 dotenv.config();
 
@@ -440,159 +447,18 @@ Return exactly 20 distinct variations inside a JSON array under the key "variati
   }
 });
 
-// Linkup LinkedIn Verification & Contact Enrichment
+// Linkup LinkedIn Verification & Contact Enrichment (the "waterfall" enricher;
+// logic lives in server/enrichment.ts so the MCP server can reuse it)
 app.post("/api/contacts-enrich", async (req, res) => {
   const { contacts, companyName } = req.body || {};
   if (!contacts || !Array.isArray(contacts)) {
     return res.status(400).json({ error: "Contacts array is required" });
   }
 
-  const apiKey = process.env.LINKUP_API_KEY;
-  if (!apiKey) {
-    console.warn("WARNING: LINKUP_API_KEY environment variable is not set. Contact enrichment will be skipped.");
-  }
-
   console.log(`Contact Enrichment request for ${contacts.length} contacts at ${companyName || 'Unknown company'}`);
 
   try {
-    const updatedContacts = await Promise.all(
-      contacts.map(async (contact) => {
-        if (!contact || !contact.name) {
-          return contact;
-        }
-
-        try {
-          const parts = contact.name.trim().split(/\s+/);
-          const firstName = parts[0] || "";
-          const lastName = parts.slice(1).join(" ") || "";
-
-          let linkedinUrl = contact.social || "";
-          let email = contact.email || "";
-
-          // Skip calls if API key is not present
-          if (!apiKey) {
-            return contact;
-          }
-
-          // 1. If we don't have a social link, search & enrich via LinkUp
-          if (!linkedinUrl && firstName) {
-            console.log(`Searching LinkedIn profile for: ${contact.name} (${companyName})`);
-            const enrichResponse = await fetch('https://mcp.linkupapi.com/mcp', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'x-api-key': apiKey
-              },
-              body: JSON.stringify({
-                jsonrpc: '2.0',
-                id: Math.floor(Math.random() * 1000000000),
-                method: 'tools/call',
-                params: {
-                  name: 'linkupapi_enrich',
-                  arguments: {
-                    action: 'enrich_person',
-                    params: {
-                      first_name: firstName,
-                      last_name: lastName,
-                      company_name: companyName || ""
-                    }
-                  }
-                }
-              })
-            });
-
-            if (enrichResponse.ok) {
-              const enrichText = await enrichResponse.text();
-              const lines = enrichText.split('\n');
-              for (const line of lines) {
-                if (line.trim().startsWith('data: ')) {
-                  const payloadStr = line.trim().substring(6).trim();
-                  try {
-                    const parsed = JSON.parse(payloadStr);
-                    if (parsed.result && parsed.result.content && parsed.result.content[0]) {
-                      const innerText = parsed.result.content[0].text;
-                      const innerJson = JSON.parse(innerText);
-                      if (innerJson.linkedin_profile && innerJson.linkedin_profile.linkedin_url) {
-                        linkedinUrl = innerJson.linkedin_profile.linkedin_url;
-                        console.log(`Verified LinkedIn url found: ${linkedinUrl}`);
-                      }
-                    }
-                  } catch (pErr) {
-                    console.error("Error parsing inner JSON-RPC payload:", pErr);
-                  }
-                }
-              }
-            } else {
-              console.error(`LinkUp enrich person failed: ${enrichResponse.status} ${enrichResponse.statusText}`);
-            }
-          }
-
-          // 2. Query email finder if email is missing and we have a LinkedIn URL
-          if (!email && linkedinUrl) {
-            console.log(`Retrieving email coordinates for ${contact.name} at: ${linkedinUrl}`);
-            const emailResponse = await fetch('https://mcp.linkupapi.com/mcp', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'x-api-key': apiKey
-              },
-              body: JSON.stringify({
-                jsonrpc: '2.0',
-                id: Math.floor(Math.random() * 1000000000),
-                method: 'tools/call',
-                params: {
-                  name: 'linkupapi_enrich',
-                  arguments: {
-                    action: 'find_email',
-                    params: {
-                      linkedin_url: linkedinUrl
-                    }
-                  }
-                }
-              })
-            });
-
-            if (emailResponse.ok) {
-              const emailText = await emailResponse.text();
-              const lines = emailText.split('\n');
-              for (const line of lines) {
-                if (line.trim().startsWith('data: ')) {
-                  const payloadStr = line.trim().substring(6).trim();
-                  try {
-                    const parsed = JSON.parse(payloadStr);
-                    if (parsed.result && parsed.result.content && parsed.result.content[0]) {
-                      const innerText = parsed.result.content[0].text;
-                      const innerJson = JSON.parse(innerText);
-                      if (innerJson.email) {
-                        email = innerJson.email;
-                        console.log(`Retrieved email: ${email}`);
-                      } else if (innerJson.alternatives && innerJson.alternatives.length > 0) {
-                        email = innerJson.alternatives[0];
-                        console.log(`Retrieved alternative email: ${email}`);
-                      }
-                    }
-                  } catch (pErr) {
-                    console.error("Error parsing find_email inner response:", pErr);
-                  }
-                }
-              }
-            } else {
-              console.error(`LinkUp find email failed: ${emailResponse.status} ${emailResponse.statusText}`);
-            }
-          }
-
-          return {
-            ...contact,
-            social: linkedinUrl || contact.social,
-            email: email || contact.email
-          };
-        } catch (e: any) {
-          console.error(`Error enriching contact ${contact?.name || 'unknown'}:`, e.message);
-          return contact; // keep as-is on error
-        }
-      })
-    );
-
+    const updatedContacts = await enrichContactsWaterfall(contacts, companyName || "");
     res.json({ contacts: updatedContacts });
   } catch (error: any) {
     console.error("Endpoint contacts-enrich overall error:", error);
@@ -607,7 +473,6 @@ app.post("/api/find-more-contacts", async (req, res) => {
     return res.status(400).json({ error: "Company/Event name is required" });
   }
 
-  const model = "gemini-3.5-flash";
   const currentSearchType = searchType || "event";
   const existingNamesArray = Array.isArray(existingNames) ? existingNames : [];
   const existingListStr = existingNamesArray.length > 0 ? existingNamesArray.join(", ") : "None";
@@ -615,60 +480,7 @@ app.post("/api/find-more-contacts", async (req, res) => {
   console.log(`Find More Contacts request for: ${companyName} (${currentSearchType}), excluding: [${existingListStr}]`);
 
   try {
-    let prompt = "";
-    if (currentSearchType === "vendor") {
-      prompt = `Find 3 additional key contacts, executives, managers, or employees for the company/vendor "${companyName}".
-      The following contacts are already in our list: [${existingListStr}]. 
-      You MUST search for NEW contacts that are NOT in this list (do not return duplicates).
-      
-      Return a JSON object containing a list of contacts with their role, name, email, phone, and social handle (LinkedIn profile URL).`;
-    } else {
-      prompt = `Find 3 additional key contacts, organizers, directors, or representatives for the trade show/conference/event "${companyName}".
-      The following contacts are already in our list: [${existingListStr}].
-      You MUST search for NEW contacts that are NOT in this list (do not return duplicates).
-      
-      Return a JSON object containing a list of contacts with their role, name, email, phone, and social handle (LinkedIn profile URL).`;
-    }
-
-    const response = await ai.models.generateContent({
-      model: model,
-      contents: prompt,
-      config: {
-        tools: [{ googleSearch: {} }],
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            contacts: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  role: { type: Type.STRING },
-                  name: { type: Type.STRING },
-                  email: { type: Type.STRING, description: "Public email or empty" },
-                  phone: { type: Type.STRING, description: "Public phone or empty" },
-                  social: { type: Type.STRING, description: "LinkedIn URL or empty" }
-                },
-                required: ["role", "name"]
-              }
-            }
-          },
-          required: ["contacts"]
-        }
-      }
-    });
-
-    const result = JSON.parse(response.text);
-    // Ensure all contacts have email/phone/social fields populated (at least as empty strings)
-    const cleanedContacts = (result.contacts || []).map((c: any) => ({
-      role: c.role || "",
-      name: c.name || "",
-      email: c.email || "",
-      phone: c.phone || "",
-      social: c.social || ""
-    }));
-
+    const cleanedContacts = await findMoreContactsWithGemini(ai, companyName, existingNamesArray, currentSearchType);
     res.json({ contacts: cleanedContacts });
   } catch (error: any) {
     console.error("Find More Contacts Gemini Error, falling back to simulation:", error.message);
@@ -744,50 +556,6 @@ async function simulateScrapeWithGemini(url: string, companyName: string): Promi
     console.error("Gemini Scrape Simulation failed:", err);
     throw err;
   }
-}
-
-const ALLOWED_PUBLIC_DOMAINS = new Set([
-  "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com",
-  "aol.com", "mail.com", "zoho.com", "protonmail.com", "proton.me", "live.com"
-]);
-
-const SOCIAL_AND_PLATFORM_DOMAINS = new Set([
-  "twitter.com", "x.com", "linkedin.com", "facebook.com", "instagram.com", 
-  "youtube.com", "pinterest.com", "tiktok.com", "github.com", "medium.com"
-]);
-
-function getBaseDomain(urlStr: string): string {
-  try {
-    let parsedUrl = urlStr.trim();
-    if (!parsedUrl) return "";
-    if (!/^https?:\/\//i.test(parsedUrl)) {
-      parsedUrl = 'http://' + parsedUrl;
-    }
-    const hostname = new URL(parsedUrl).hostname.toLowerCase();
-    return hostname.replace(/^www\./, '');
-  } catch (e) {
-    return "";
-  }
-}
-
-function isEmailDomainValid(email: string, validDomains: string[]): boolean {
-  if (!email) return true;
-  const parts = email.trim().toLowerCase().split('@');
-  if (parts.length !== 2) return false;
-  const emailDomain = parts[1];
-
-  if (ALLOWED_PUBLIC_DOMAINS.has(emailDomain)) {
-    return true;
-  }
-
-  for (const validDomain of validDomains) {
-    if (!validDomain) continue;
-    if (emailDomain === validDomain || emailDomain.endsWith('.' + validDomain)) {
-      return true;
-    }
-  }
-
-  return false;
 }
 
 function cleanAndValidateContacts(contacts: any[], url: string, officialWebsite?: string): { contacts: any[], warnings: string[] } {
@@ -922,8 +690,9 @@ if (!process.env.VERCEL) {
   // (api/extension) — nothing from the extension/firebase-admin graph is ever
   // imported here, so the core API can't be affected by it. The dynamic import
   // is guarded by !VERCEL so it never runs (or bundles into) the core function.
-  import("./server/extension.js").then(({ registerExtensionRoutes }) => {
+  Promise.all([import("./server/extension.js"), import("./server/mcp.js")]).then(([{ registerExtensionRoutes }, { mcpHandler }]) => {
     registerExtensionRoutes(app, ai);
+    app.all(["/api/mcp", "/api/mcp/"], mcpHandler(ai));
     return setupVite();
   }).then(() => {
     app.listen(PORT, "0.0.0.0", () => {
