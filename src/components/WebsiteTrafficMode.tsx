@@ -241,7 +241,7 @@ const WebsiteTrafficMode: React.FC<{ active: boolean }> = ({ active }) => {
             <BreakdownTable
               title="By lead (outreach)"
               rows={(data.byLead ?? []).map(r => ({ ...r, name: r.lead }))}
-              empty="No per-lead visits yet. Use the tracking links in a lead's dropdown on the Pipeline page."
+              empty="No per-lead visits yet. Use the tracking links in a lead's dropdown on the Track Leads page."
             />
             <BreakdownTable
               title="By rep (outreach)"

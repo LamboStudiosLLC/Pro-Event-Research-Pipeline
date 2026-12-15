@@ -1,5 +1,4 @@
-// Outreach tracking links, shared by the Tracking Links tab, the Pipeline lead
-// dropdown and the server (the MCP get_lead tool can import it too).
+// Outreach tracking links, shared by the Track Leads lead dropdown and the server (the MCP get_lead tool can import it too).
 //
 // The utm tags must match what the Website Traffic report reads:
 //   utm_campaign=sales-outreach  marks outreach

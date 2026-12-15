@@ -3,9 +3,9 @@ import { Link2, Copy, Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { cn } from '@/src/lib/utils';
 import { TRACKING_SITES, leadTag, trackingUrl } from '@/src/lib/trackingLinks';
 
-// Per-lead outreach links shown inside a lead's dropdown on the Pipeline page.
-// Same pages as the Tracking Links tab, plus utm_term=<lead> so the Website
-// Traffic report can tell which lead clicked.
+// Per-lead outreach links shown inside a lead's dropdown on the Track Leads page.
+// Every page in TRACKING_SITES, tagged with the rep (utm_content) and the lead
+// (utm_term) so the Website Traffic report can tell which lead clicked.
 
 const CopyButton: React.FC<{ text: string; title: string }> = ({ text, title }) => {
   const [copied, setCopied] = useState(false);
