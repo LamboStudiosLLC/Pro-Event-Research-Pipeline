@@ -106,12 +106,14 @@ const ClaudeConnectorModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
           <button onClick={onClose} className="text-slate-500 hover:text-white transition-colors"><X className="h-5 w-5" /></button>
         </div>
 
+        {/* Always shown, so reps can copy the exact connector URL any time. */}
+        <CopyRow label="Server URL (paste into Claude)" value={url} what="url" />
+
         {error && <p className="text-xs text-red-400">{error}</p>}
 
         {key ? (
           <div className="space-y-3">
             <p className="text-xs text-amber-300">Copy your key now. It won't be shown again.</p>
-            <CopyRow label="Server URL" value={url} what="url" />
             <CopyRow label="Your key" value={key} what="key" />
             <ol className="text-xs text-slate-300 space-y-1.5 list-decimal pl-4">
               <li>In Claude, open <b>Settings → Connectors → Add custom connector</b>.</li>
