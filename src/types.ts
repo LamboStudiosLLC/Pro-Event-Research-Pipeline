@@ -46,6 +46,8 @@ export interface SavedEvent extends ResearchResult {
   status: PipelineStatus;
   responseOutcome?: ResponseOutcome | null;
   contactMethod?: string;
+  /** Next follow-up date, YYYY-MM-DD (local). */
+  followUpDate?: string | null;
   createdAt: any;
   isClient?: boolean;
   accountManagerId?: string;

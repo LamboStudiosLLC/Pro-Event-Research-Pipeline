@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { SavedEvent, ResponseOutcome } from '@/src/types';
 import { useFirebase } from './FirebaseProvider';
+import { leadTag } from '@/src/lib/trackingLinks';
 import { db } from '@/src/lib/firebase';
 import { collection, query, onSnapshot, doc, updateDoc, deleteDoc, getDocs, where, addDoc, serverTimestamp } from 'firebase/firestore';
 import { isLeadMatch, normalizeName, normalizeDomain, isEventShowDatePassed } from '@/src/lib/leadMatching';
@@ -46,6 +47,26 @@ const STAGES = [
 
 const PipelineMode: React.FC<PipelineModeProps> = ({ activeProjectId }) => {
   const { user } = useFirebase();
+
+  // Outreach-link visits per lead (utm_term), loaded once for the whole list.
+  // Empty when Google Analytics isn't set up or the request fails.
+  const [leadClicks, setLeadClicks] = useState<Record<string, { druid: number; cliptrade: number }>>({});
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const idToken = await user.getIdToken();
+        const res = await fetch('/api/admin/lead-clicks', { headers: { Authorization: `Bearer ${idToken}` } });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data?.leads) setLeadClicks(data.leads);
+      } catch {
+        // Visits are a nice-to-have; the rest of the page works without them.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [user]);
   const [events, setEvents] = useState<SavedEvent[]>([]);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState<string>('');
@@ -751,6 +772,7 @@ const PipelineMode: React.FC<PipelineModeProps> = ({ activeProjectId }) => {
               <PipelineCard
                 key={event.eventId}
                 event={event}
+                leadClicks={leadClicks[leadTag(event.eventName)] ?? null}
                 selectedEventId={selectedEventId}
                 setSelectedEventId={setSelectedEventId}
                 updateStatus={updateStatus}

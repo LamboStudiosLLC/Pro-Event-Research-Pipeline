@@ -244,6 +244,75 @@ function group<K extends string>(rows: Row[], keyOf: (r: Row) => string | null, 
     .sort((a, b) => b.sessions - a.sessions || b.leads - a.leads);
 }
 
+// Load (or reuse the cached) weekly report for one site. Shared by the admin
+// report and the per-lead clicks route so they spend GA4 quota only once.
+async function loadReport(site: Site, propertyId: string, weeksParam: unknown): Promise<Record<string, unknown>> {
+  const { label } = SITES[site];
+  const outreachCampaign = (process.env.GA4_OUTREACH_CAMPAIGN || "sales-outreach").toLowerCase();
+  const weeks = Math.min(Math.max(Number(weeksParam) || 12, 1), 52);
+
+  const cacheKey = `${propertyId}:${weeks}:${outreachCampaign}`;
+  const hit = cache.get(cacheKey);
+  if (hit && Date.now() - hit.at < CACHE_MS) {
+    return hit.body;
+  }
+
+  let pending = inFlight.get(cacheKey);
+  if (!pending) {
+    pending = (async () => {
+      const { rows, startDate } = await fetchRows(propertyId, weeks);
+      const isOutreach = (r: Row) => r.campaign.toLowerCase() === outreachCampaign;
+      const isEmail = (r: Row) => r.sourceMedium.toLowerCase().endsWith("/ email");
+
+      const weekly = group(rows, (r) => r.week, "week")
+        .map((w) => {
+          const inWeek = rows.filter((r) => r.week === w.week);
+          const sum = (f: (r: Row) => boolean, m: keyof Totals) =>
+            inWeek.filter(f).reduce((n, r) => n + r[m], 0);
+          return {
+            ...w,
+            weekStart: isoWeekStart(w.week),
+            outreachSessions: sum(isOutreach, "sessions"),
+            outreachLeads: sum(isOutreach, "leads"),
+            emailSessions: sum(isEmail, "sessions"),
+          };
+        })
+        .sort((a, b) => a.week.localeCompare(b.week));
+
+      const body = {
+        site,
+        siteLabel: label,
+        propertyId,
+        outreachCampaign,
+        startDate,
+        generatedAt: new Date().toISOString(),
+        weekly,
+        bySourceMedium: group(rows, (r) => r.sourceMedium, "sourceMedium"),
+        byCampaign: group(rows, (r) => r.campaign, "campaign"),
+        // utm_content on outreach links carries the rep's name.
+        byRep: group(rows, (r) => (isOutreach(r) ? r.rep : null), "rep"),
+        // utm_term on per-lead links (Pipeline dropdown) carries the lead's tag.
+        byLead: group(rows, (r) => (isOutreach(r) && isSet(r.lead) ? r.lead : null), "lead"),
+      };
+      return body;
+    })().finally(() => inFlight.delete(cacheKey));
+    inFlight.set(cacheKey, pending);
+  }
+
+  try {
+    const body = await pending;
+    cache.set(cacheKey, { at: Date.now(), body });
+    return body;
+  } catch (e: any) {
+    // GA4 failed (often quota): show the last good numbers, flagged as stale.
+    if (hit) {
+      console.warn("[admin/website-traffic] serving cached data:", e?.message ?? e);
+      return { ...hit.body, stale: true, staleReason: e?.message ?? String(e) };
+    }
+    throw e;
+  }
+}
+
 export function registerWebsiteTrafficRoutes(app: Express) {
   app.get("/api/admin/website-traffic", async (req: Request, res: Response) => {
     try {
@@ -258,72 +327,43 @@ export function registerWebsiteTrafficRoutes(app: Express) {
           .status(503)
           .json({ error: `${envVar} is not set on the server, so ${label} traffic can't be shown yet`, code: "not_configured" });
       }
-      const outreachCampaign = (process.env.GA4_OUTREACH_CAMPAIGN || "sales-outreach").toLowerCase();
-      const weeks = Math.min(Math.max(Number(req.query.weeks) || 12, 1), 52);
-
-      const cacheKey = `${propertyId}:${weeks}:${outreachCampaign}`;
-      const hit = cache.get(cacheKey);
-      if (hit && Date.now() - hit.at < CACHE_MS) {
-        return res.json(hit.body);
-      }
-
-      let pending = inFlight.get(cacheKey);
-      if (!pending) {
-        pending = (async () => {
-          const { rows, startDate } = await fetchRows(propertyId, weeks);
-          const isOutreach = (r: Row) => r.campaign.toLowerCase() === outreachCampaign;
-          const isEmail = (r: Row) => r.sourceMedium.toLowerCase().endsWith("/ email");
-
-          const weekly = group(rows, (r) => r.week, "week")
-            .map((w) => {
-              const inWeek = rows.filter((r) => r.week === w.week);
-              const sum = (f: (r: Row) => boolean, m: keyof Totals) =>
-                inWeek.filter(f).reduce((n, r) => n + r[m], 0);
-              return {
-                ...w,
-                weekStart: isoWeekStart(w.week),
-                outreachSessions: sum(isOutreach, "sessions"),
-                outreachLeads: sum(isOutreach, "leads"),
-                emailSessions: sum(isEmail, "sessions"),
-              };
-            })
-            .sort((a, b) => a.week.localeCompare(b.week));
-
-          const body = {
-            site,
-            siteLabel: label,
-            propertyId,
-            outreachCampaign,
-            startDate,
-            generatedAt: new Date().toISOString(),
-            weekly,
-            bySourceMedium: group(rows, (r) => r.sourceMedium, "sourceMedium"),
-            byCampaign: group(rows, (r) => r.campaign, "campaign"),
-            // utm_content on outreach links carries the rep's name.
-            byRep: group(rows, (r) => (isOutreach(r) ? r.rep : null), "rep"),
-            // utm_term on per-lead links (Pipeline dropdown) carries the lead's tag.
-            byLead: group(rows, (r) => (isOutreach(r) && isSet(r.lead) ? r.lead : null), "lead"),
-          };
-          return body;
-        })().finally(() => inFlight.delete(cacheKey));
-        inFlight.set(cacheKey, pending);
-      }
-
-      try {
-        const body = await pending;
-        cache.set(cacheKey, { at: Date.now(), body });
-        res.json(body);
-      } catch (e: any) {
-        // GA4 failed (often quota): show the last good numbers, flagged as stale.
-        if (hit) {
-          console.warn("[admin/website-traffic] serving cached data:", e?.message ?? e);
-          return res.json({ ...hit.body, stale: true, staleReason: e?.message ?? String(e) });
-        }
-        throw e;
-      }
+      res.json(await loadReport(site, propertyId, req.query.weeks));
     } catch (e: any) {
       console.error("[admin/website-traffic]", e?.message ?? e);
       res.status(e instanceof FirestoreError || isQuotaError(e) ? 503 : 502).json({ error: e?.message ?? "Failed to load website traffic" });
     }
   });
+
+  // GET /api/admin/lead-clicks — outreach sessions per lead tag (utm_term) on
+  // both sites, for the activity strip on Track Leads. Any signed-in rep can
+  // read it. Unconfigured sites are skipped, and failures return empty data so
+  // the lead row just hides the clicks.
+  app.get("/api/admin/lead-clicks", async (req: Request, res: Response) => {
+    const header = req.header("authorization") ?? "";
+    const idToken = header.startsWith("Bearer ") ? header.slice(7) : "";
+    try {
+      await verifyFirebaseIdToken(idToken);
+    } catch {
+      return res.status(401).json({ error: "Sign in required" });
+    }
+    const leads: Record<string, { druid: number; cliptrade: number }> = {};
+    const errors: string[] = [];
+    let configured = false;
+    for (const site of Object.keys(SITES) as Site[]) {
+      const propertyId = process.env[SITES[site].envVar];
+      if (!propertyId) continue;
+      configured = true;
+      try {
+        const report: any = await loadReport(site, propertyId, 12);
+        for (const row of report.byLead ?? []) {
+          const t = (leads[row.lead] ??= { druid: 0, cliptrade: 0 });
+          t[site] += row.sessions;
+        }
+      } catch (e: any) {
+        errors.push(`${SITES[site].label}: ${e?.message ?? e}`);
+      }
+    }
+    res.json({ configured, weeks: 12, leads, errors });
+  });
+
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { SavedEvent, ResponseOutcome } from "@/src/types";
 import {
   Calendar,
@@ -38,7 +39,7 @@ import { useFirebase } from "./FirebaseProvider";
 import { useTemplates, EmailTemplate } from "@/src/lib/useTemplates";
 import { isEventShowDatePassed } from "@/src/lib/leadMatching";
 import { repTag } from "@/src/lib/trackingLinks";
-import LeadTrackingLinks from "./LeadTrackingLinks";
+import LeadTrackingLinks, { CopyButton } from "./LeadTrackingLinks";
 
 const formatDate = (raw: string): string => {
   if (!raw) return '';
@@ -170,6 +171,8 @@ const generateLocalVariationsClient = (text: string): string[] => {
 
 interface PipelineCardProps {
   event: SavedEvent;
+  /** Outreach-link visits for this lead over the last 12 weeks, if Google Analytics is set up. */
+  leadClicks?: { druid: number; cliptrade: number } | null;
   selectedEventId: string | null;
   setSelectedEventId: (id: string | null) => void;
   onDragStart: (e: React.DragEvent, eventId: string) => void;
@@ -202,6 +205,7 @@ interface PipelineCardProps {
 
 const PipelineCard: React.FC<PipelineCardProps> = ({
   event,
+  leadClicks,
   selectedEventId,
   setSelectedEventId,
   onDragStart,
@@ -233,6 +237,7 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
   const [editWebsite, setEditWebsite] = useState('');
   const [editDescription, setEditDescription] = useState('');
   const [isAddingContact, setIsAddingContact] = useState(false);
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const [newContactName, setNewContactName] = useState('');
   const [newContactRole, setNewContactRole] = useState('');
   const [newContactEmail, setNewContactEmail] = useState('');
@@ -932,6 +937,8 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
     if (!isExpanded) return;
 
     const handleOutsideClick = (e: MouseEvent) => {
+      // Clicks inside this card's portaled popups (Details) are not "outside".
+      if ((e.target as Element | null)?.closest?.("[data-card-portal]")) return;
       if (cardRef.current && !cardRef.current.contains(e.target as Node)) {
         setSelectedEventId(null);
       }
@@ -1148,6 +1155,170 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
     };
   };
 
+
+  // Follow-up date (YYYY-MM-DD, local). Overdue until the lead responds.
+  const todayISO = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  })();
+  const followUpOverdue = !!event.followUpDate && event.followUpDate < todayISO && event.status !== "Responded";
+  const followUpDueToday = !!event.followUpDate && event.followUpDate === todayISO && event.status !== "Responded";
+
+  // Contacts box: wide (2 columns of cards) in the action strip, narrow beside the composer.
+  const renderContactsBox = (wide: boolean) => (
+              <div className={cn("bg-[#040812]/50 p-3.5 rounded-xl border border-white/5 shadow-inner flex-grow flex flex-col h-full", wide && "md:col-span-2")}>
+                <div className="flex items-center justify-between pb-1.5 border-b border-white/5 shrink-0">
+                  <div className="flex items-center gap-1.5">
+                    <Users className="h-3 w-3 text-primary" />
+                    <label className="text-[8px] uppercase font-bold text-slate-300 tracking-widest font-mono">
+                      Contacts ({(event.contacts || []).length})
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsAddingContact(!isAddingContact)}
+                    className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-primary/10 hover:bg-primary/20 border border-primary/20 text-primary text-[8px] font-bold cursor-pointer transition-all"
+                  >
+                    <Plus className="h-2.5 w-2.5" /> Add
+                  </button>
+                </div>
+
+                {isAddingContact && (
+                  <div className="mt-2 mb-1 p-2.5 rounded-lg bg-white/[0.03] border border-primary/20 space-y-1.5 shrink-0">
+                    <p className="text-[8px] uppercase tracking-wider text-primary font-bold font-mono">New Contact</p>
+                    {[
+                      { placeholder: 'Name *', value: newContactName, set: setNewContactName },
+                      { placeholder: 'Role / Title', value: newContactRole, set: setNewContactRole },
+                      { placeholder: 'Email', value: newContactEmail, set: setNewContactEmail },
+                      { placeholder: 'Phone', value: newContactPhone, set: setNewContactPhone },
+                      { placeholder: 'LinkedIn URL', value: newContactSocial, set: setNewContactSocial },
+                    ].map(({ placeholder, value, set }) => (
+                      <input
+                        key={placeholder}
+                        type="text"
+                        placeholder={placeholder}
+                        value={value}
+                        onChange={e => set(e.target.value)}
+                        className="w-full bg-black/40 border border-white/10 rounded px-2 py-1 text-[9.5px] text-white placeholder-slate-600 focus:outline-none focus:border-primary/40 font-sans"
+                      />
+                    ))}
+                    <div className="flex gap-1.5 pt-0.5">
+                      <button type="button" onClick={handleAddContact} disabled={!newContactName.trim()} className="flex-1 py-1 bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary text-[8.5px] font-bold rounded cursor-pointer transition-all disabled:opacity-40">Save Contact</button>
+                      <button type="button" onClick={() => setIsAddingContact(false)} className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 text-[8.5px] rounded cursor-pointer transition-all">Cancel</button>
+                    </div>
+                  </div>
+                )}
+
+                {(event.contacts || []).length === 0 && !isAddingContact ? (
+                  <div className="text-[9px] text-slate-500 italic py-4 text-center font-mono flex-1">No contacts yet.</div>
+                ) : (
+                  <div className={cn("overflow-y-auto custom-scrollbar pr-0.5 flex-1 mt-2 max-h-[380px]", wide ? "grid grid-cols-1 sm:grid-cols-2 gap-2 content-start" : "space-y-2")}>
+                    {(event.contacts || []).map((contact, cIdx) => {
+                      const isCcSelected = contact.email && selectedCcEmails.includes(contact.email) && selectedComposeContact?.email !== contact.email;
+                      return (
+                        <div
+                          key={cIdx}
+                          className={cn(
+                            "p-2.5 rounded text-[10px] transition-all group/contact relative border",
+                            isCcSelected
+                              ? "bg-teal-500/10 border-teal-500/30"
+                              : "bg-white/[0.015] border-white/5"
+                          )}
+                        >
+                          {editingContactIdx === cIdx ? (
+                            <div className="space-y-1.5">
+                              {[
+                                { placeholder: 'Name *', value: editContactName, set: setEditContactName },
+                                { placeholder: 'Role / Title', value: editContactRole, set: setEditContactRole },
+                                { placeholder: 'Email', value: editContactEmail, set: setEditContactEmail },
+                                { placeholder: 'Phone', value: editContactPhone, set: setEditContactPhone },
+                                { placeholder: 'LinkedIn URL', value: editContactSocial, set: setEditContactSocial },
+                              ].map(({ placeholder, value, set }) => (
+                                <input
+                                  key={placeholder}
+                                  type="text"
+                                  placeholder={placeholder}
+                                  value={value}
+                                  onChange={e => set(e.target.value)}
+                                  className="w-full bg-black/40 border border-white/10 rounded px-2 py-1 text-[9.5px] text-white placeholder-slate-600 focus:outline-none focus:border-primary/40 font-sans"
+                                />
+                              ))}
+                              <div className="flex gap-1.5 pt-0.5">
+                                <button type="button" onClick={saveContactEdit} className="flex-1 py-1 bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary text-[8.5px] font-bold rounded cursor-pointer transition-all">Save</button>
+                                <button type="button" onClick={() => setEditingContactIdx(null)} className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 text-[8.5px] rounded cursor-pointer transition-all">Cancel</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex items-start justify-between gap-1">
+                                <div className="flex items-start gap-2 min-w-0">
+                                  {isComposerOpen && contact.email && (
+                                    <input
+                                      type="checkbox"
+                                      disabled={selectedComposeContact?.email === contact.email}
+                                      checked={!!isCcSelected}
+                                      onChange={(e) => {
+                                        if (e.target.checked) {
+                                          setSelectedCcEmails([...selectedCcEmails, contact.email]);
+                                        } else {
+                                          setSelectedCcEmails(selectedCcEmails.filter(email => email !== contact.email));
+                                        }
+                                      }}
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="mt-0.5 h-3.5 w-3.5 rounded border-white/20 bg-black/40 text-teal-500 focus:ring-teal-500/40 focus:ring-offset-0 focus:outline-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed shrink-0"
+                                      title={selectedComposeContact?.email === contact.email ? "Primary recipient (To:) cannot be CC'd" : "CC this contact"}
+                                    />
+                                  )}
+                                  <div className="flex flex-col gap-0.5 min-w-0">
+                                    <span className="font-semibold text-slate-200 text-[10.5px] truncate">{contact.name}</span>
+                                    {contact.role && (
+                                      <span className="text-[7px] uppercase tracking-widest text-primary font-bold px-1.5 py-0.5 bg-primary/10 rounded border border-primary/10 self-start font-mono mt-0.5">{contact.role}</span>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex gap-1 opacity-0 group-hover/contact:opacity-100 transition-all shrink-0">
+                                  <button type="button" onClick={() => startEditingContact(cIdx)} className="p-0.5 hover:bg-white/10 text-slate-500 hover:text-white rounded transition-all cursor-pointer" title="Edit contact">
+                                    <Edit3 className="h-2.5 w-2.5" />
+                                  </button>
+                                  <button type="button" onClick={() => handleDeleteContact(cIdx)} className="p-0.5 hover:bg-red-500/10 text-slate-500 hover:text-red-400 rounded transition-all cursor-pointer" title="Remove contact">
+                                    <Trash2 className="h-2.5 w-2.5" />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="space-y-1 text-[9px] text-slate-400 font-mono mt-1.5">
+                                {contact.email && (
+                                  <div className="flex items-center gap-1.5 truncate">
+                                    <Mail className="h-2.5 w-2.5 text-slate-600 shrink-0" />
+                                    <span className="text-slate-300 truncate">{contact.email}</span>
+                                    <CopyButton text={contact.email} title="Copy email" label={false} />
+                                  </div>
+                                )}
+                                {contact.phone && (
+                                  <div className="flex items-center gap-1.5 truncate">
+                                    <Phone className="h-2.5 w-2.5 text-slate-600 shrink-0" />
+                                    <span className="truncate">{contact.phone}</span>
+                                    <CopyButton text={contact.phone} title="Copy phone" label={false} />
+                                  </div>
+                                )}
+                                {contact.social && (
+                                  <a href={contact.social.startsWith("http") ? contact.social : `https://${contact.social}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-[#0A66C2] hover:text-[#0A66C2]/80 transition-colors">
+                                    <svg className="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+                                      <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 0 1-2.063-2.065 2.064 2.064 0 1 1 2.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
+                                    </svg>
+                                    <span className="text-[9px] font-mono">LinkedIn</span>
+                                  </a>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+  );
+
   return (
     <motion.div
       ref={cardRef}
@@ -1193,6 +1364,16 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                 <span className="inline-flex items-center gap-1 text-[8px] font-bold uppercase tracking-wider bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 px-1.5 py-0.5 rounded-full shadow-sm">
                   <Crown className="h-2.5 w-2.5 text-amber-400" />
                   Client
+                </span>
+              )}
+              {followUpOverdue && (
+                <span className="inline-flex items-center text-[8px] font-bold uppercase tracking-wider bg-red-500/15 border border-red-500/30 text-red-400 px-1.5 py-0.5 rounded-full" title={`Follow-up was due ${event.followUpDate}`}>
+                  Follow-up overdue
+                </span>
+              )}
+              {followUpDueToday && (
+                <span className="inline-flex items-center text-[8px] font-bold uppercase tracking-wider bg-amber-500/15 border border-amber-500/30 text-amber-300 px-1.5 py-0.5 rounded-full">
+                  Follow up today
                 </span>
               )}
               {isPastUnsold && (
@@ -1391,41 +1572,105 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
             </div>
           )}
 
-          {event.status === "Contacted" && (
-            <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded border border-white/5 mb-1.5 self-start w-fit">
-              <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 pl-1">
-                Outreach Method:
-              </span>
-              <select
-                value={event.contactMethod || "Email"}
-                onChange={(e) =>
-                  updateContactMethod(event.eventId, e.target.value)
-                }
-                className="bg-zinc-900 border border-white/15 rounded px-2 py-0.5 text-[10px] text-primary focus:outline-none focus:border-primary/40 cursor-pointer"
-              >
-                <option value="Email" className="bg-[#030712]">
-                  Email
-                </option>
-                <option value="Phone Call" className="bg-[#030712]">
-                  Phone Call
-                </option>
-                <option value="LinkedIn" className="bg-[#030712]">
-                  LinkedIn
-                </option>
-                <option value="In Person" className="bg-[#030712]">
-                  In Person
-                </option>
-                <option value="Other" className="bg-[#030712]">
-                  Other
-                </option>
-              </select>
+          {/* Action strip: outreach method, follow-up date, Details, Compose */}
+          <div className="flex flex-wrap items-center gap-2">
+            {event.status === "Contacted" && (
+              <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded border border-white/5">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 pl-1">
+                  Outreach:
+                </span>
+                <select
+                  value={event.contactMethod || "Email"}
+                  onChange={(e) =>
+                    updateContactMethod(event.eventId, e.target.value)
+                  }
+                  className="bg-zinc-900 border border-white/15 rounded px-2 py-0.5 text-[10px] text-primary focus:outline-none focus:border-primary/40 cursor-pointer"
+                >
+                  <option value="Email" className="bg-[#030712]">
+                    Email
+                  </option>
+                  <option value="Phone Call" className="bg-[#030712]">
+                    Phone Call
+                  </option>
+                  <option value="LinkedIn" className="bg-[#030712]">
+                    LinkedIn
+                  </option>
+                  <option value="In Person" className="bg-[#030712]">
+                    In Person
+                  </option>
+                  <option value="Other" className="bg-[#030712]">
+                    Other
+                  </option>
+                </select>
+              </div>
+            )}
+            <div className="flex items-center gap-1.5 bg-black/40 p-1.5 rounded border border-white/5">
+              <Calendar className="h-3 w-3 text-slate-400 shrink-0" />
+              <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400">Follow up:</span>
+              <input
+                type="date"
+                value={event.followUpDate || ""}
+                onChange={(e) => updateEventDetails(event.eventId, { followUpDate: e.target.value || null })}
+                className="bg-zinc-900 border border-white/15 rounded px-1.5 py-0.5 text-[10px] text-slate-200 focus:outline-none focus:border-primary/40 [color-scheme:dark]"
+              />
+              {followUpOverdue && (
+                <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-red-500/15 text-red-400 border border-red-500/30">Overdue</span>
+              )}
+              {followUpDueToday && (
+                <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">Today</span>
+              )}
+              {event.followUpDate && (
+                <button
+                  type="button"
+                  onClick={() => updateEventDetails(event.eventId, { followUpDate: null })}
+                  className="p-0.5 text-slate-500 hover:text-white rounded cursor-pointer"
+                  title="Clear follow-up date"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
             </div>
-          )}
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsDetailsOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-all"
+                title="Description, website, notes and tracking links"
+              >
+                <Info className="h-3.5 w-3.5 text-primary" />
+                Details
+              </button>
+          {/* Compose Email */}
+          <button
+            type="button"
+            onClick={() => {
+              const nextVal = !isComposerOpen;
+              setIsComposerOpen(nextVal);
+              if (nextVal) {
+                const defaultTemplateId = "druid_intro";
+                setSelectedTemplateId(defaultTemplateId);
 
-          {/* Grid Layout taking advantage of 3-column wide layout */}
+                const firstContact =
+                  event.contacts && event.contacts.length > 0
+                    ? event.contacts[0]
+                    : null;
+                setSelectedComposeContact(firstContact);
+                applyTemplateForContact(defaultTemplateId, firstContact);
+              }
+            }}
+            className="flex items-center justify-center gap-2 px-4 py-2 text-[10px] uppercase font-mono tracking-widest bg-gradient-to-b from-teal-500 to-teal-600 hover:from-teal-400 hover:to-teal-500 text-white font-extrabold rounded-lg transition-all active:scale-95 cursor-pointer shrink-0 focus:outline-none border border-white/80 hover:border-white shadow-[0_6px_16px_rgba(20,184,166,0.35)]"
+          >
+            <Mail className="h-3.5 w-3.5 text-white shrink-0" />
+            <span>
+              {isComposerOpen ? "Close Email Composer" : "Compose Email"}
+            </span>
+          </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Columns 1 & 2: Email Composer or Details Overview */}
             {isComposerOpen ? (
+              <>
               <div
                 key="composer-box"
                 className="col-span-1 md:col-span-2 bg-[#090d16]/85 p-4 rounded-xl border border-primary/25 flex flex-col justify-between shadow-2xl relative select-text mb-2 min-h-[320px] h-full space-y-3"
@@ -1728,7 +1973,8 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                           ? ` (Cc: ${finalCcList.join(", ")})`
                           : "";
 
-                        const noteText = `Email outreach sent to ${recipientText}${ccListText}`;
+                        const subjectText = emailSubject.trim() ? `, subject "${emailSubject.trim()}"` : "";
+                        const noteText = `Email outreach sent to ${recipientText}${ccListText}${subjectText}`;
 
                         const newNote = {
                           id: Math.random().toString(36).substring(2, 11),
@@ -1759,10 +2005,104 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                   </div>
                 </div>
               </div>
+                {renderContactsBox(false)}
+              </>
             ) : (
               <>
-                {/* Column 1: Record Overview / Edit */}
-                <div className="space-y-3 bg-black/35 p-3.5 rounded-xl border border-white/5 flex flex-col h-full min-h-[320px]">
+                {renderContactsBox(true)}
+
+                {/* Activity: latest notes (emails sent, replies), link visits, quick note */}
+                <div className="bg-[#040812]/50 p-3.5 rounded-xl border border-white/5 shadow-inner flex flex-col gap-2 min-h-0">
+                  <div className="flex items-center justify-between pb-1.5 border-b border-white/5 shrink-0">
+                    <div className="flex items-center gap-1.5">
+                      <MessageSquare className="h-3 w-3 text-primary" />
+                      <label className="text-[8px] uppercase font-bold text-slate-300 tracking-widest font-mono">Activity</label>
+                    </div>
+                    <span className="text-[7.5px] uppercase tracking-wider text-slate-500 font-bold font-mono">{notesList.length} entries</span>
+                  </div>
+
+                  {leadClicks && (leadClicks.druid > 0 || leadClicks.cliptrade > 0) && (
+                    <div className="flex items-center gap-1.5 text-[9.5px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded px-2 py-1">
+                      <LinkIcon className="h-3 w-3 shrink-0" />
+                      <span>
+                        Link visits (12 wks):{" "}
+                        {[leadClicks.druid > 0 && `Druid ${leadClicks.druid}`, leadClicks.cliptrade > 0 && `ClipTrade ${leadClicks.cliptrade}`].filter(Boolean).join(" · ")}
+                      </span>
+                    </div>
+                  )}
+
+                  {notesList.length === 0 ? (
+                    <div className="text-[9.5px] text-slate-500 italic py-3 text-center">
+                      No activity yet. Sent emails and notes show up here.
+                    </div>
+                  ) : (
+                    <ol className="space-y-1.5 overflow-y-auto custom-scrollbar max-h-[220px] pr-0.5">
+                      {notesList.slice(0, 4).map((note) => (
+                        <li key={note.id} className="border-l-2 border-primary/40 pl-2">
+                          <div className="text-[8px] text-primary/80 font-mono font-semibold">{note.createdAt}</div>
+                          <div className="text-[10px] text-slate-300 leading-snug line-clamp-2 break-words" title={note.text}>{note.text}</div>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {notesList.length > 4 && (
+                    <button
+                      type="button"
+                      onClick={() => setIsDetailsOpen(true)}
+                      className="self-start text-[9px] text-primary hover:underline cursor-pointer"
+                    >
+                      View all {notesList.length} in Details
+                    </button>
+                  )}
+
+                  <div className="mt-auto flex items-center gap-1.5 pt-2 border-t border-white/5">
+                    <input
+                      type="text"
+                      placeholder="Add a note (e.g. replied, call booked)…"
+                      value={newNoteValue}
+                      onChange={(e) => setNewNoteValue(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter" && newNoteValue.trim()) handleSaveCardNote(); }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex-1 min-w-0 bg-black/40 border border-white/10 rounded px-2 py-1 text-[9.5px] text-slate-200 placeholder-slate-600 focus:outline-none focus:border-primary/40"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveCardNote}
+                      disabled={!newNoteValue.trim()}
+                      className="px-2 py-1 bg-primary text-[8.5px] hover:bg-secondary text-slate-900 rounded font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Details popup: description, website, full notes, tracking links.
+              Portaled to <body> so the card's transform/overflow can't clip it. */}
+          {isDetailsOpen && createPortal(
+            <div
+              data-card-portal
+              className="fixed inset-0 z-[1000] bg-black/80 flex items-start sm:items-center justify-center overflow-y-auto p-4"
+              onClick={(e) => { e.stopPropagation(); setIsDetailsOpen(false); }}
+            >
+              <div
+                className="relative my-8 w-full max-w-4xl rounded-2xl border border-white/10 bg-[#0b0f19] p-5 space-y-4 shadow-2xl select-text"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[8px] uppercase tracking-widest text-primary font-bold font-mono block">Lead details</span>
+                    <h3 className="text-sm font-bold text-white truncate">{event.eventName}</h3>
+                  </div>
+                  <button type="button" onClick={() => setIsDetailsOpen(false)} className="p-1 text-slate-500 hover:text-white cursor-pointer" title="Close">
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {/* Overview / edit details */}
+                <div className="space-y-3 bg-black/35 p-3.5 rounded-xl border border-white/5 flex flex-col">
                   <div className="flex items-center justify-between pb-1.5 border-b border-white/5 shrink-0">
                     <div className="flex items-center gap-2.5 min-w-0">
                       {event.logoUrl ? (
@@ -1834,23 +2174,21 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                       )}
                       <div className="flex-grow flex flex-col min-h-0 pt-0.5">
                         <span className="font-semibold text-slate-400 block mb-1.5 text-[8.5px] uppercase tracking-wider font-mono shrink-0">Description:</span>
-                        <div className="text-[10px] text-slate-300 leading-relaxed bg-black/20 p-3 rounded-lg border border-white/5 overflow-y-auto custom-scrollbar flex-grow min-h-[160px] max-h-[320px]">
+                        <div className="text-[10px] text-slate-300 leading-relaxed bg-black/20 p-3 rounded-lg border border-white/5 overflow-y-auto custom-scrollbar flex-grow min-h-[80px] max-h-[260px]">
                           {event.description || "No description yet. Click the edit button to add one."}
                         </div>
                       </div>
-                      <LeadTrackingLinks leadName={event.eventName} rep={repTag(profile)} />
                     </div>
                   )}
                 </div>
-
-                {/* Column 2: Status Log Context - Now populating with all user notes */}
-                <div className="space-y-3 bg-black/35 p-3.5 rounded-xl border border-white/5 flex flex-col justify-between select-text min-h-[320px]">
+                {/* Full notes log */}
+                <div className="space-y-3 bg-black/35 p-3.5 rounded-xl border border-white/5 flex flex-col justify-between select-text">
                   <div className="space-y-2.5 select-text flex-1 flex flex-col min-h-0">
                     <div className="flex items-center justify-between pb-1.5 border-b border-white/5 shrink-0">
                       <div className="flex items-center gap-1.5 select-text">
                         <MessageSquare className="h-3.5 w-3.5 text-primary shrink-0" />
                         <label className="text-[8px] uppercase font-bold text-slate-300 tracking-widest font-mono">
-                          Active General Notes
+                          Notes & activity log
                         </label>
                       </div>
                       <span className="text-[7.5px] uppercase tracking-wider text-slate-500 font-bold font-mono">
@@ -1915,189 +2253,18 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                     )}
                   </div>
                 </div>
-              </>
-            )}
-
-            {/* Column 3: Stacked Contacts AND Action logs - now take full height with enlarged Compose Email at top */}
-            <div className="space-y-3.5 col-span-1 flex flex-col h-full select-text">
-              {/* Larger Compose Email Button at top of Column 3 */}
-              <button
-                type="button"
-                onClick={() => {
-                  const nextVal = !isComposerOpen;
-                  setIsComposerOpen(nextVal);
-                  if (nextVal) {
-                    const defaultTemplateId = "druid_intro";
-                    setSelectedTemplateId(defaultTemplateId);
-
-                    const firstContact =
-                      event.contacts && event.contacts.length > 0
-                        ? event.contacts[0]
-                        : null;
-                    setSelectedComposeContact(firstContact);
-                    applyTemplateForContact(defaultTemplateId, firstContact);
-                  }
-                }}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-[10px] uppercase font-mono tracking-widest bg-gradient-to-b from-teal-500 to-teal-600 hover:from-teal-400 hover:to-teal-500 text-white font-extrabold rounded-xl transition-all hover:scale-[1.02] active:scale-95 cursor-pointer shrink-0 focus:outline-none border-2 border-white/90 hover:border-white shadow-[0_12px_28px_rgba(20,184,166,0.45),_0_4px_8px_rgba(0,0,0,0.5)]"
-              >
-                <Mail className="h-4 w-4 text-white shrink-0 animate-pulse" />
-                <span>
-                  {isComposerOpen ? "Close Email Composer" : "Compose Email"}
-                </span>
-              </button>
-
-              {/* Contacts Info Box */}
-              <div className="bg-[#040812]/50 p-3.5 rounded-xl border border-white/5 shadow-inner flex-grow flex flex-col h-full">
-                <div className="flex items-center justify-between pb-1.5 border-b border-white/5 shrink-0">
-                  <div className="flex items-center gap-1.5">
-                    <Users className="h-3 w-3 text-primary" />
-                    <label className="text-[8px] uppercase font-bold text-slate-300 tracking-widest font-mono">
-                      Contacts ({(event.contacts || []).length})
-                    </label>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsAddingContact(!isAddingContact)}
-                    className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-primary/10 hover:bg-primary/20 border border-primary/20 text-primary text-[8px] font-bold cursor-pointer transition-all"
-                  >
-                    <Plus className="h-2.5 w-2.5" /> Add
-                  </button>
                 </div>
-
-                {isAddingContact && (
-                  <div className="mt-2 mb-1 p-2.5 rounded-lg bg-white/[0.03] border border-primary/20 space-y-1.5 shrink-0">
-                    <p className="text-[8px] uppercase tracking-wider text-primary font-bold font-mono">New Contact</p>
-                    {[
-                      { placeholder: 'Name *', value: newContactName, set: setNewContactName },
-                      { placeholder: 'Role / Title', value: newContactRole, set: setNewContactRole },
-                      { placeholder: 'Email', value: newContactEmail, set: setNewContactEmail },
-                      { placeholder: 'Phone', value: newContactPhone, set: setNewContactPhone },
-                      { placeholder: 'LinkedIn URL', value: newContactSocial, set: setNewContactSocial },
-                    ].map(({ placeholder, value, set }) => (
-                      <input
-                        key={placeholder}
-                        type="text"
-                        placeholder={placeholder}
-                        value={value}
-                        onChange={e => set(e.target.value)}
-                        className="w-full bg-black/40 border border-white/10 rounded px-2 py-1 text-[9.5px] text-white placeholder-slate-600 focus:outline-none focus:border-primary/40 font-sans"
-                      />
-                    ))}
-                    <div className="flex gap-1.5 pt-0.5">
-                      <button type="button" onClick={handleAddContact} disabled={!newContactName.trim()} className="flex-1 py-1 bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary text-[8.5px] font-bold rounded cursor-pointer transition-all disabled:opacity-40">Save Contact</button>
-                      <button type="button" onClick={() => setIsAddingContact(false)} className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 text-[8.5px] rounded cursor-pointer transition-all">Cancel</button>
-                    </div>
+                <div className="space-y-2 bg-black/35 p-3.5 rounded-xl border border-white/5">
+                  <div className="flex items-center gap-1.5 pb-1.5 border-b border-white/5">
+                    <LinkIcon className="h-3 w-3 text-primary" />
+                    <label className="text-[8px] uppercase font-bold text-slate-300 tracking-widest font-mono">Tracking links</label>
                   </div>
-                )}
-
-                {(event.contacts || []).length === 0 && !isAddingContact ? (
-                  <div className="text-[9px] text-slate-500 italic py-4 text-center font-mono flex-1">No contacts yet.</div>
-                ) : (
-                  <div className="space-y-2 overflow-y-auto custom-scrollbar pr-0.5 flex-1 mt-2 max-h-[380px]">
-                    {(event.contacts || []).map((contact, cIdx) => {
-                      const isCcSelected = contact.email && selectedCcEmails.includes(contact.email) && selectedComposeContact?.email !== contact.email;
-                      return (
-                        <div
-                          key={cIdx}
-                          className={cn(
-                            "p-2.5 rounded text-[10px] transition-all group/contact relative border",
-                            isCcSelected
-                              ? "bg-teal-500/10 border-teal-500/30"
-                              : "bg-white/[0.015] border-white/5"
-                          )}
-                        >
-                          {editingContactIdx === cIdx ? (
-                            <div className="space-y-1.5">
-                              {[
-                                { placeholder: 'Name *', value: editContactName, set: setEditContactName },
-                                { placeholder: 'Role / Title', value: editContactRole, set: setEditContactRole },
-                                { placeholder: 'Email', value: editContactEmail, set: setEditContactEmail },
-                                { placeholder: 'Phone', value: editContactPhone, set: setEditContactPhone },
-                                { placeholder: 'LinkedIn URL', value: editContactSocial, set: setEditContactSocial },
-                              ].map(({ placeholder, value, set }) => (
-                                <input
-                                  key={placeholder}
-                                  type="text"
-                                  placeholder={placeholder}
-                                  value={value}
-                                  onChange={e => set(e.target.value)}
-                                  className="w-full bg-black/40 border border-white/10 rounded px-2 py-1 text-[9.5px] text-white placeholder-slate-600 focus:outline-none focus:border-primary/40 font-sans"
-                                />
-                              ))}
-                              <div className="flex gap-1.5 pt-0.5">
-                                <button type="button" onClick={saveContactEdit} className="flex-1 py-1 bg-primary/20 hover:bg-primary/30 border border-primary/30 text-primary text-[8.5px] font-bold rounded cursor-pointer transition-all">Save</button>
-                                <button type="button" onClick={() => setEditingContactIdx(null)} className="px-2 py-1 bg-white/5 hover:bg-white/10 border border-white/10 text-slate-400 text-[8.5px] rounded cursor-pointer transition-all">Cancel</button>
-                              </div>
-                            </div>
-                          ) : (
-                            <>
-                              <div className="flex items-start justify-between gap-1">
-                                <div className="flex items-start gap-2 min-w-0">
-                                  {isComposerOpen && contact.email && (
-                                    <input
-                                      type="checkbox"
-                                      disabled={selectedComposeContact?.email === contact.email}
-                                      checked={!!isCcSelected}
-                                      onChange={(e) => {
-                                        if (e.target.checked) {
-                                          setSelectedCcEmails([...selectedCcEmails, contact.email]);
-                                        } else {
-                                          setSelectedCcEmails(selectedCcEmails.filter(email => email !== contact.email));
-                                        }
-                                      }}
-                                      onClick={(e) => e.stopPropagation()}
-                                      className="mt-0.5 h-3.5 w-3.5 rounded border-white/20 bg-black/40 text-teal-500 focus:ring-teal-500/40 focus:ring-offset-0 focus:outline-none cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed shrink-0"
-                                      title={selectedComposeContact?.email === contact.email ? "Primary recipient (To:) cannot be CC'd" : "CC this contact"}
-                                    />
-                                  )}
-                                  <div className="flex flex-col gap-0.5 min-w-0">
-                                    <span className="font-semibold text-slate-200 text-[10.5px] truncate">{contact.name}</span>
-                                    {contact.role && (
-                                      <span className="text-[7px] uppercase tracking-widest text-primary font-bold px-1.5 py-0.5 bg-primary/10 rounded border border-primary/10 self-start font-mono mt-0.5">{contact.role}</span>
-                                    )}
-                                  </div>
-                                </div>
-                                <div className="flex gap-1 opacity-0 group-hover/contact:opacity-100 transition-all shrink-0">
-                                  <button type="button" onClick={() => startEditingContact(cIdx)} className="p-0.5 hover:bg-white/10 text-slate-500 hover:text-white rounded transition-all cursor-pointer" title="Edit contact">
-                                    <Edit3 className="h-2.5 w-2.5" />
-                                  </button>
-                                  <button type="button" onClick={() => handleDeleteContact(cIdx)} className="p-0.5 hover:bg-red-500/10 text-slate-500 hover:text-red-400 rounded transition-all cursor-pointer" title="Remove contact">
-                                    <Trash2 className="h-2.5 w-2.5" />
-                                  </button>
-                                </div>
-                              </div>
-                              <div className="space-y-1 text-[9px] text-slate-400 font-mono mt-1.5">
-                                {contact.email && (
-                                  <div className="flex items-center gap-1.5 truncate">
-                                    <Mail className="h-2.5 w-2.5 text-slate-600 shrink-0" />
-                                    <span className="text-slate-300">{contact.email}</span>
-                                  </div>
-                                )}
-                                {contact.phone && (
-                                  <div className="flex items-center gap-1.5 truncate">
-                                    <Phone className="h-2.5 w-2.5 text-slate-600 shrink-0" />
-                                    <span>{contact.phone}</span>
-                                  </div>
-                                )}
-                                {contact.social && (
-                                  <a href={contact.social.startsWith("http") ? contact.social : `https://${contact.social}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 text-[#0A66C2] hover:text-[#0A66C2]/80 transition-colors">
-                                    <svg className="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="currentColor">
-                                      <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 0 1-2.063-2.065 2.064 2.064 0 1 1 2.063 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
-                                    </svg>
-                                    <span className="text-[9px] font-mono">LinkedIn</span>
-                                  </a>
-                                )}
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
+                  <LeadTrackingLinks leadName={event.eventName} rep={repTag(profile)} />
+                </div>
               </div>
-            </div>
-          </div>
+            </div>,
+            document.body
+          )}
 
           {/* Contact Selector Modal Overlay for populating target To: recipient */}
           {isContactSelectorOpen && (
