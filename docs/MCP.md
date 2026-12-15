@@ -19,8 +19,8 @@ credentials (`GOOGLE_WIF_CONFIG` / `FIREBASE_SERVICE_ACCOUNT`) and the same
 | `get_lead` | One lead with all contacts, every action note and its per-lead tracking links |
 | `add_leads` | Add events/vendors (+ contacts) as Initial and claim them. Skips duplicates in the project and leads someone else has claimed or retired |
 | `enrich_lead` | The Treg waterfall enricher, same as Waterfall Enrich in the app: many B2B providers, cheapest first, for email, phone and LinkedIn, with email verification. Only contacts missing an email are looked up. `find_more` first runs Treg people search for up to 3 new decision-makers. Saves to the lead |
-| `update_contact` | Add, edit or remove a contact (e.g. an email found elsewhere) |
-| `update_lead_status` | Initial / Contacted / Responded (+ outcome), optional note in the same call. Syncs `claimed_leads` and stamps `contactedAt` for the leaderboard, like the app |
+| `update_contact` | Add, edit or remove a contact (e.g. an email found elsewhere); `emailed` marks or clears the Emailed badge |
+| `update_lead_status` | Initial / Contacted / Responded (+ outcome), optional note and `emailed_contacts` (index, email or name) in the same call. Syncs `claimed_leads` and stamps `contactedAt` for the leaderboard, like the app |
 | `add_note` | Add a dated action note (newest first, also sets the general notes field, like the app) |
 
 Leads and projects can be passed by id or by name (`"ProMat"`, `"Acme Robotics"`).

@@ -32,6 +32,7 @@ import {
   Crown,
   Lock,
   Clock,
+  MailCheck,
 } from "lucide-react";
 import { cn } from "@/src/lib/utils";
 import { motion } from "motion/react";
@@ -1164,6 +1165,23 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
   const followUpOverdue = !!event.followUpDate && event.followUpDate < todayISO && event.status !== "Responded";
   const followUpDueToday = !!event.followUpDate && event.followUpDate === todayISO && event.status !== "Responded";
 
+  // When a contact was emailed: the stamp Mark as Sent / Claude saves on the
+  // contact, or, for older leads, the "Email outreach sent to Name (email)" note.
+  const contactEmailedAt = (contact: { name?: string; email?: string; emailedAt?: string | null }): string | null => {
+    if (contact.emailedAt) {
+      const d = new Date(contact.emailedAt);
+      return isNaN(d.getTime()) ? contact.emailedAt : d.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+    }
+    const email = contact.email?.trim().toLowerCase();
+    const name = contact.name?.trim().toLowerCase();
+    const note = notesList.find((n: any) => {
+      const t = String(n.text || "").toLowerCase();
+      if (!t.startsWith("email outreach sent to")) return false;
+      return (email && t.includes(email)) || (name && t.startsWith(`email outreach sent to ${name} (`));
+    });
+    return note ? note.createdAt : null;
+  };
+
   // Contacts box: wide (2 columns of cards) in the action strip, narrow beside the composer.
   const renderContactsBox = (wide: boolean) => (
               <div className={cn("bg-[#040812]/50 p-3.5 rounded-xl border border-white/5 shadow-inner flex-grow flex flex-col h-full", wide && "md:col-span-2")}>
@@ -1270,7 +1288,22 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                                     />
                                   )}
                                   <div className="flex flex-col gap-0.5 min-w-0">
-                                    <span className="font-semibold text-slate-200 text-[10.5px] truncate">{contact.name}</span>
+                                    <span className="flex items-center gap-1.5 min-w-0">
+                                      <span className="font-semibold text-slate-200 text-[10.5px] truncate">{contact.name}</span>
+                                      {(() => {
+                                        const sent = contactEmailedAt(contact);
+                                        if (!sent) return null;
+                                        return (
+                                          <span
+                                            className="shrink-0 inline-flex items-center gap-0.5 text-[7.5px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                                            title={`Emailed ${sent}`}
+                                          >
+                                            <MailCheck className="h-2.5 w-2.5" />
+                                            Emailed
+                                          </span>
+                                        );
+                                      })()}
+                                    </span>
                                     {contact.role && (
                                       <span className="text-[7px] uppercase tracking-widest text-primary font-bold px-1.5 py-0.5 bg-primary/10 rounded border border-primary/10 self-start font-mono mt-0.5">{contact.role}</span>
                                     )}
@@ -1986,6 +2019,19 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
 
                         setIsComposerOpen(false);
                         await updateActionNotes(event.eventId, updatedNotes, noteText);
+                        // Mark the To: and any CC'd contacts as emailed.
+                        const sentTo = new Set(
+                          [selectedComposeContact?.email, ...finalCcList]
+                            .filter(Boolean)
+                            .map((em) => String(em).trim().toLowerCase())
+                        );
+                        if (sentTo.size > 0) {
+                          const sentAt = new Date().toISOString();
+                          const updatedContacts = (event.contacts || []).map((c) =>
+                            c.email && sentTo.has(c.email.trim().toLowerCase()) ? { ...c, emailedAt: sentAt } : c
+                          );
+                          await updateEventDetails(event.eventId, { contacts: updatedContacts });
+                        }
                         await updateStatus(event.eventId, "Contacted");
                       }}
                       className="flex items-center space-x-1.5 px-3.5 py-1.5 bg-red-650 hover:bg-red-500 text-white font-bold rounded-lg text-[9px] cursor-pointer transition-all shadow-md shrink-0"

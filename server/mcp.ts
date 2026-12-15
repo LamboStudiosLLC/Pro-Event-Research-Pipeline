@@ -206,6 +206,7 @@ function shapeLead(id: string, e: any, detail = false) {
     email: c?.email ?? "",
     phone: c?.phone ?? "",
     social: c?.social ?? "",
+    emailedAt: c?.emailedAt ?? null,
   }));
   const notes = Array.isArray(e.actionNotes) ? e.actionNotes : [];
   return {
@@ -260,7 +261,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
         "Druid Productions sales pipeline. Projects are usually one trade show each (e.g. ProMat). " +
         "Leads are events or vendors with up to a few contacts, a status (Initial = not started, Contacted, Responded) " +
         "and dated action notes. enrich_lead spends paid LinkUp credits (and Gemini for find_more), so enrich only leads you plan to contact. " +
-        "After an email is actually sent, call update_lead_status with status Contacted and a note saying what was sent.",
+        "After an email is actually sent, call update_lead_status with status Contacted, emailed_contacts set to who received it, and a note saying what was sent.",
     }
   );
 
@@ -591,13 +592,15 @@ export function buildMcpServer(ctx: Ctx): McpServer {
         phone: z.string().optional(),
         social: z.string().optional(),
         remove: z.boolean().optional().describe("Remove the contact at index instead"),
+        emailed: z.boolean().optional().describe("true: mark this contact as emailed now (shows an Emailed badge in the app); false: clear it"),
       },
     },
-    safe(async ({ project, lead, index, remove, ...fields }) => {
+    safe(async ({ project, lead, index, remove, emailed, ...fields }) => {
       const p = await resolveProject(ctx, project);
       const { ref, data } = await resolveLead(ctx, p.id, lead);
       const contacts: any[] = Array.isArray(data.contacts) ? [...data.contacts] : [];
-      const patch = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+      const patch: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+      if (emailed !== undefined) patch.emailedAt = emailed ? new Date().toISOString() : null;
       if (index === undefined) {
         if (remove) throw new ToolError("Pass index to remove a contact.");
         if (!patch.name) throw new ToolError("A new contact needs a name.");
@@ -626,9 +629,13 @@ export function buildMcpServer(ctx: Ctx): McpServer {
         response_outcome: z.enum(OUTCOMES).optional().describe("Only with Responded"),
         contact_method: z.string().optional().describe("e.g. Email, LinkedIn, Phone. Defaults to Email for Contacted"),
         note: z.string().optional().describe("Action note, e.g. \"Emailed Jane (jane@x.com), subject: ...\""),
+        emailed_contacts: z
+          .array(z.union([z.number().int().min(0), z.string()]))
+          .optional()
+          .describe("Contacts that were just emailed (index, email or name). Each gets an Emailed badge in the app"),
       },
     },
-    safe(async ({ project, lead, status, response_outcome, contact_method, note }) => {
+    safe(async ({ project, lead, status, response_outcome, contact_method, note, emailed_contacts }) => {
       if (response_outcome && status !== "Responded") throw new ToolError("response_outcome only applies to Responded.");
       const p = await resolveProject(ctx, project);
       const { ref, data } = await resolveLead(ctx, p.id, lead);
@@ -638,6 +645,22 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       else if (response_outcome) fields.responseOutcome = response_outcome;
       if (contact_method) fields.contactMethod = contact_method;
       else if (status === "Contacted" && !data.contactMethod) fields.contactMethod = "Email";
+      const marked: string[] = [];
+      if (emailed_contacts?.length) {
+        const contacts: any[] = Array.isArray(data.contacts) ? data.contacts.map((c: any) => ({ ...c })) : [];
+        const sentAt = new Date().toISOString();
+        for (const who of emailed_contacts) {
+          const key = typeof who === "string" ? who.trim().toLowerCase() : "";
+          const i =
+            typeof who === "number"
+              ? who
+              : contacts.findIndex((c) => (c.email ?? "").toLowerCase() === key || (c.name ?? "").trim().toLowerCase() === key);
+          if (i < 0 || i >= contacts.length) throw new ToolError(`No contact matches ${JSON.stringify(who)} on this lead.`);
+          contacts[i].emailedAt = sentAt;
+          marked.push(contacts[i].name ?? String(i));
+        }
+        fields.contacts = contacts;
+      }
       await ref.update(fields);
 
       const claimFields: Record<string, unknown> = {
@@ -656,6 +679,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
         to: status as Status,
         responseOutcome: fields.responseOutcome ?? data.responseOutcome ?? null,
         note: addedNote,
+        emailedContacts: marked,
         claimsSynced,
       });
     })

@@ -6,6 +6,8 @@ export interface EventContact {
   phone?: string;
   social?: string;
   manuallyAdded?: boolean;
+  /** When this contact was last emailed (ISO time), set by Mark as Sent or Claude. */
+  emailedAt?: string | null;
   emailVerified?: boolean;
   emailStatus?: 'valid' | 'accept_all' | 'invalid' | 'unknown';
   enrichedBy?: string[];
