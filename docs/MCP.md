@@ -14,6 +14,7 @@ credentials (`GOOGLE_WIF_CONFIG` / `FIREBASE_SERVICE_ACCOUNT`) and the same
 | Tool | What it does |
 | - | - |
 | `list_projects` | Projects (usually one per show) with lead counts by status |
+| `create_project` | Create a new project (one per show) for the rep, like the app's New Project button. Returns the existing one if the name is taken |
 | `list_leads` | Leads in a project, filter by status, type, name, has email |
 | `get_lead` | One lead with all contacts, every action note and its per-lead tracking links |
 | `add_leads` | Add events/vendors (+ contacts) as Initial and claim them. Skips duplicates in the project and leads someone else has claimed or retired |

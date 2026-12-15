@@ -290,6 +290,28 @@ export function buildMcpServer(ctx: Ctx): McpServer {
   );
 
   server.registerTool(
+    "create_project",
+    {
+      title: "Create project",
+      description:
+        "Create a new pipeline project (usually one per show, e.g. \"MODEX 2027\") for the user, the same way the app's New Project button does. " +
+        "If the user already has a project with that name, returns it instead of making a duplicate.",
+      inputSchema: {
+        name: z.string().trim().min(1).max(128).describe("Project name, as it should appear in the app"),
+      },
+    },
+    safe(async ({ name }) => {
+      const snap = await projectsRef(ctx).get();
+      const existing = snap.docs.find((d) => String(d.data().name ?? "").trim().toLowerCase() === name.toLowerCase());
+      if (existing) {
+        return text({ created: false, project: { id: existing.id, name: existing.data().name }, note: "A project with this name already exists." });
+      }
+      const ref = await projectsRef(ctx).add({ userId: ctx.me.uid, name, createdAt: await serverTimestamp() });
+      return text({ created: true, project: { id: ref.id, name } });
+    })
+  );
+
+  server.registerTool(
     "list_leads",
     {
       title: "List leads",
