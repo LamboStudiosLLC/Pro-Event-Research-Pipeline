@@ -62,6 +62,17 @@ const Navigation: React.FC<NavigationProps> = ({ mode, setMode, activeProjectId,
     };
   }, []);
 
+  // Remember the last project each user worked in (per browser), so the app
+  // reopens there instead of on their first project.
+  const lastProjectKey = user ? `druid:lastProject:${user.uid}` : null;
+  const activeProjectRef = useRef(activeProjectId);
+  useEffect(() => {
+    activeProjectRef.current = activeProjectId;
+    if (lastProjectKey && activeProjectId) {
+      try { localStorage.setItem(lastProjectKey, activeProjectId); } catch {}
+    }
+  }, [activeProjectId, lastProjectKey]);
+
   useEffect(() => {
     if (!user) return;
     const q = query(collection(db, 'users', user.uid, 'projects'));
@@ -73,8 +84,16 @@ const Navigation: React.FC<NavigationProps> = ({ mode, setMode, activeProjectId,
       setProjects(projs);
 
       if (projs.length > 0) {
-        if (!activeProjectId || !projs.some(p => p.projectId === activeProjectId)) {
-          setActiveProjectId(projs[0].projectId);
+        // Read the current selection through a ref: this callback outlives the
+        // render it was created in, and a stale value made every project
+        // change (e.g. creating one) jump back to the first project.
+        const current = activeProjectRef.current;
+        if (!current || !projs.some(p => p.projectId === current)) {
+          let saved: string | null = null;
+          try { saved = localStorage.getItem(`druid:lastProject:${user.uid}`); } catch {}
+          const next = saved && projs.some(p => p.projectId === saved) ? saved : projs[0].projectId;
+          activeProjectRef.current = next;
+          setActiveProjectId(next);
         }
       }
     }, (error) => {
