@@ -3,7 +3,7 @@
 import express from "express";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
-import { mcpHandler } from "./mcp.js";
+import { registerMcpRoutes } from "./mcp.js";
 
 dotenv.config();
 
@@ -15,4 +15,4 @@ const ai = new GoogleGenAI({
   httpOptions: { headers: { "User-Agent": "aistudio-build" } },
 });
 
-app.all(["/api/mcp", "/api/mcp/"], mcpHandler(ai));
+registerMcpRoutes(app, ai);

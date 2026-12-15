@@ -28,35 +28,48 @@ Leads and projects can be passed by id or by name (`"ProMat"`, `"Acme Robotics"`
 `find_more` one Gemini call with search grounding. Contacts that already have both
 an email and a LinkedIn URL cost nothing.
 
-## Auth
+## Auth: one key per rep
 
-One static bearer key, mapped to one Firebase user. Requests without
-`Authorization: Bearer $MCP_API_KEY` (or `x-api-key`) get a 401. If `MCP_API_KEY`
-is unset the endpoint returns 503, so it's off until configured. The MCP has the
-same access as that user in the web app (their projects and their claims), via
-Firebase Admin.
+Each rep connects their own Claude with their own key, so everything their Claude
+does (claims, status changes, notes, leaderboard credit) is attributed to their
+own app login, and they only see their own projects.
 
-To rotate: change `MCP_API_KEY` in Vercel, redeploy, update the connector.
+- In the app: profile menu (top right) → **Connect Claude** → **Generate key**.
+  The app calls `POST /api/mcp/key` with the rep's Firebase ID token.
+- The server stores only the SHA-256 of the key in `mcp_keys/{hash}` → `{ uid }`.
+  Firestore rules already deny all client access to that collection.
+- The key is shown once. Generating a new one replaces the old one; **Disconnect**
+  revokes it (`DELETE /api/mcp/key`).
+- Claude sends the key as `x-api-key: <key>` (or `Authorization: Bearer <key>`).
+  No key or a revoked key gets a 401.
 
-## Setup
+No server env vars are needed beyond what the app already has. Optional:
+`MCP_TIMEZONE` for the dates on notes written through Claude (default
+America/Los_Angeles).
 
-1. Generate a key: `openssl rand -hex 32`
-2. Vercel → project → Settings → Environment Variables (Production), add:
-   - `MCP_API_KEY` = the key
-   - `MCP_USER_EMAIL` = the email you sign in to the app with (or `MCP_USER_UID`)
-   - optional `MCP_DEFAULT_PROJECT` (e.g. `ProMat`) and `MCP_TIMEZONE`
-3. Redeploy.
-4. claude.ai → Settings → Connectors → Add custom connector:
-   - URL: `https://<your-app-domain>/api/mcp`
-   - Authentication: request header `Authorization` = `Bearer <key>`
+## Setup for each rep
 
-   Claude Code: `claude mcp add --transport http druid https://<your-app-domain>/api/mcp --header "Authorization: Bearer <key>"`
+1. Sign in to the app, open the profile menu (top right), click **Connect Claude**,
+   then **Generate key**. Copy the server URL and the key.
+2. In Claude: **Settings → Connectors → Add custom connector**. Name it
+   "Druid Pipeline" and paste the server URL.
+3. For sign-in choose **API key**, paste the key, and send it as `x-api-key`.
+   (If there's no API key option: **Advanced → Request headers**, header
+   `x-api-key`, value = the key.)
+4. Save, and try "list my ProMat leads that have no email yet".
+
+Claude Code: `claude mcp add --transport http druid https://<app-domain>/api/mcp --header "x-api-key: <key>"`
+
+**Plan note:** this works when each rep has their own Claude plan (Pro, Max,
+Free). On a Claude Team or Enterprise plan, custom-connector headers are set once
+by an Owner and shared by everyone, so per-person keys don't fit; that setup would
+need OAuth sign-in instead.
 
 Smoke test:
 
 ```bash
-curl -s https://<your-app-domain>/api/mcp \
-  -H "Authorization: Bearer $MCP_API_KEY" \
+curl -s https://<app-domain>/api/mcp \
+  -H "x-api-key: $KEY" \
   -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}'
 ```

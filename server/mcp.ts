@@ -3,16 +3,17 @@
 // enricher, and record outreach (status changes + action notes).
 //
 // Transport: Streamable HTTP in stateless mode (one McpServer per request), which
-// fits Vercel serverless functions. Auth: a single static bearer key mapped to a
-// single Firebase user, configured with env vars (see docs/MCP.md).
-import { createHash, timingSafeEqual } from "node:crypto";
-import type { Request, Response } from "express";
+// fits Vercel serverless functions. Auth: each rep generates their own key in the
+// web app, so every call acts as that rep's own login (see docs/MCP.md).
+import { createHash, randomBytes } from "node:crypto";
+import type { Express, Request, Response } from "express";
 import type { GoogleGenAI } from "@google/genai";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import type { Firestore, DocumentReference } from "firebase-admin/firestore";
 import { getAdminDb } from "./firebaseAdmin.js";
+import { verifyFirebaseIdToken } from "./verifyIdToken.js";
 import {
   enrichContactsWaterfall,
   findMoreContactsWithGemini,
@@ -27,52 +28,74 @@ const OUTCOMES = ["Interested", "Maybe", "Not Interested"] as const;
 type Status = (typeof STATUSES)[number];
 
 // ---------------------------------------------------------------- auth
+//
+// One key per rep. A signed-in rep generates their key in the web app
+// (Profile menu > Connect Claude), which calls POST /api/mcp/key with their
+// Firebase ID token. Only the SHA-256 of the key is stored, in mcp_keys/{hash},
+// mapped to their uid, so every MCP call acts as that rep: their projects,
+// their claims, their leaderboard credit.
 
 export interface McpIdentity {
   uid: string;
   displayName: string;
 }
 
-function sha256(s: string): Buffer {
-  return createHash("sha256").update(s).digest();
+const KEY_PREFIX = "dmcp_";
+
+export function hashKey(key: string): string {
+  return createHash("sha256").update(key).digest("hex");
 }
 
-// Constant-time comparison of the presented bearer key with MCP_API_KEY.
-export function isValidMcpKey(presented: string, expected: string | undefined): boolean {
-  if (!expected || expected.length < 32 || !presented) return false;
-  return timingSafeEqual(sha256(presented), sha256(expected));
-}
-
+// Accept the key as `x-api-key: <key>`, `Authorization: Bearer <key>` or a bare
+// `Authorization: <key>`, since Claude's connector dialog can send any of them.
 function bearerFrom(req: Request): string {
-  const header = req.header("authorization") ?? "";
-  if (header.toLowerCase().startsWith("bearer ")) return header.slice(7).trim();
-  return (req.header("x-api-key") ?? "").trim();
+  const apiKey = (req.header("x-api-key") ?? "").trim();
+  if (apiKey) return apiKey;
+  const header = (req.header("authorization") ?? "").trim();
+  return header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : header;
 }
 
-let cachedIdentity: McpIdentity | null = null;
+async function identityFor(db: Firestore, uid: string, fallbackName = ""): Promise<McpIdentity> {
+  const user = await db.collection("users").doc(uid).get();
+  const u = user.data() ?? {};
+  return { uid, displayName: u.displayName || u.email || fallbackName };
+}
 
-// Resolve which Firebase user the key acts as: MCP_USER_UID, or the user doc in
-// `users` whose email is MCP_USER_EMAIL.
-async function resolveIdentity(db: Firestore): Promise<McpIdentity> {
-  if (cachedIdentity) return cachedIdentity;
-  const uidEnv = process.env.MCP_USER_UID?.trim();
-  const emailEnv = process.env.MCP_USER_EMAIL?.trim().toLowerCase();
-  let uid = uidEnv ?? "";
-  let displayName = "";
-  if (uid) {
-    const snap = await db.collection("users").doc(uid).get();
-    if (!snap.exists) throw new Error(`MCP_USER_UID ${uid} has no users/ document`);
-    displayName = snap.data()?.displayName ?? snap.data()?.email ?? "";
-  } else if (emailEnv) {
-    const snap = await db.collection("users").where("email", "==", emailEnv).limit(1).get();
-    if (snap.empty) throw new Error("No user found for MCP_USER_EMAIL");
-    uid = snap.docs[0].id;
-    displayName = snap.docs[0].data().displayName ?? snap.docs[0].data().email ?? "";
-  } else {
-    throw new Error("Set MCP_USER_UID or MCP_USER_EMAIL");
-  }
-  cachedIdentity = { uid, displayName };
-  return cachedIdentity;
+// Resolve the rep behind a presented key, or null if it isn't a live key.
+export async function resolveMcpKey(db: Firestore, key: string): Promise<McpIdentity | null> {
+  if (!key.startsWith(KEY_PREFIX) || key.length < 40 || key.length > 200) return null;
+  const snap = await db.collection("mcp_keys").doc(hashKey(key)).get();
+  const uid = snap.data()?.uid;
+  if (!snap.exists || typeof uid !== "string" || !uid) return null;
+  return identityFor(db, uid, snap.data()?.name ?? "");
+}
+
+// Issue a fresh key for a rep, revoking any key they had before (we only keep
+// hashes, so an old key can't be shown again; generating a new one replaces it).
+export async function issueMcpKey(db: Firestore, uid: string, name: string): Promise<string> {
+  const key = KEY_PREFIX + randomBytes(32).toString("hex");
+  const old = await db.collection("mcp_keys").where("uid", "==", uid).get();
+  const batch = db.batch();
+  old.docs.forEach((d) => batch.delete(d.ref));
+  batch.set(db.collection("mcp_keys").doc(hashKey(key)), {
+    uid,
+    name,
+    createdAt: new Date().toISOString(),
+  });
+  await batch.commit();
+  return key;
+}
+
+export async function revokeMcpKeys(db: Firestore, uid: string): Promise<number> {
+  const old = await db.collection("mcp_keys").where("uid", "==", uid).get();
+  await Promise.all(old.docs.map((d) => d.ref.delete()));
+  return old.size;
+}
+
+async function keyStatus(db: Firestore, uid: string) {
+  const snap = await db.collection("mcp_keys").where("uid", "==", uid).get();
+  const created = snap.docs.map((d) => d.data().createdAt as string).sort().pop();
+  return { hasKey: !snap.empty, createdAt: created ?? null };
 }
 
 // ---------------------------------------------------------------- helpers
@@ -128,11 +151,11 @@ interface Ctx {
 const projectsRef = (ctx: Ctx) => ctx.db.collection("users").doc(ctx.me.uid).collection("projects");
 
 // Find a project by id or name (exact, then partial, case-insensitive). With no
-// project given, use the only project, or MCP_DEFAULT_PROJECT.
+// project given, use the rep's only project.
 async function resolveProject(ctx: Ctx, project?: string): Promise<{ id: string; name: string }> {
   const snap = await projectsRef(ctx).get();
   const all = snap.docs.map((d) => ({ id: d.id, name: (d.data().name as string) ?? "" }));
-  const wanted = (project ?? process.env.MCP_DEFAULT_PROJECT ?? "").trim();
+  const wanted = (project ?? "").trim();
   if (!wanted) {
     if (all.length === 1) return all[0];
     throw new ToolError(`Pass a project. Projects: ${all.map((p) => `"${p.name}" (${p.id})`).join(", ") || "none"}`);
@@ -616,23 +639,24 @@ export function buildMcpServer(ctx: Ctx): McpServer {
   return server;
 }
 
-// ---------------------------------------------------------------- HTTP handler
+// ---------------------------------------------------------------- HTTP routes
 
 export function mcpHandler(ai: GoogleGenAI) {
   return async (req: Request, res: Response) => {
-    if (!process.env.MCP_API_KEY) {
-      return res.status(503).json({ error: "MCP is not configured (MCP_API_KEY unset)" });
-    }
-    if (!isValidMcpKey(bearerFrom(req), process.env.MCP_API_KEY)) {
-      return res.status(401).json({ jsonrpc: "2.0", error: { code: -32001, message: "Unauthorized" }, id: null });
-    }
     // Stateless mode only uses POST; reject GET (SSE stream) and DELETE (session end).
     if (req.method !== "POST") {
       return res.status(405).set("Allow", "POST").json({ jsonrpc: "2.0", error: { code: -32000, message: "Method not allowed" }, id: null });
     }
     try {
       const db = await getAdminDb();
-      const me = await resolveIdentity(db);
+      const me = await resolveMcpKey(db, bearerFrom(req));
+      if (!me) {
+        return res.status(401).json({
+          jsonrpc: "2.0",
+          error: { code: -32001, message: "Unauthorized: generate your key in the app (profile menu > Connect Claude)" },
+          id: null,
+        });
+      }
       const server = buildMcpServer({ db, me, ai });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       res.on("close", () => {
@@ -648,4 +672,42 @@ export function mcpHandler(ai: GoogleGenAI) {
       }
     }
   };
+}
+
+// /api/mcp/key, called by the web app with the signed-in rep's Firebase ID token:
+//   GET    -> { hasKey, createdAt }
+//   POST   -> { key } (new key; replaces any previous one)
+//   DELETE -> { revoked }
+async function keyRoute(req: Request, res: Response) {
+  try {
+    const header = req.header("authorization") ?? "";
+    const idToken = header.startsWith("Bearer ") ? header.slice(7) : "";
+    if (!idToken) return res.status(401).json({ error: "Missing ID token" });
+    let uid: string;
+    let name = "";
+    try {
+      const decoded = await verifyFirebaseIdToken(idToken);
+      uid = decoded.uid;
+      name = decoded.name ?? "";
+    } catch (e: any) {
+      return res.status(401).json({ error: `Invalid ID token: ${e?.message ?? "verification failed"}` });
+    }
+    const db = await getAdminDb();
+    if (req.method === "GET") return res.json(await keyStatus(db, uid));
+    if (req.method === "POST") {
+      const user = await db.collection("users").doc(uid).get();
+      if (!user.exists) return res.status(403).json({ error: "No app profile for this login" });
+      return res.json({ key: await issueMcpKey(db, uid, name) });
+    }
+    if (req.method === "DELETE") return res.json({ revoked: await revokeMcpKeys(db, uid) });
+    return res.status(405).set("Allow", "GET, POST, DELETE").end();
+  } catch (err: any) {
+    console.error("[mcp/key]", err);
+    res.status(500).json({ error: err?.message ?? "Failed" });
+  }
+}
+
+export function registerMcpRoutes(app: Express, ai: GoogleGenAI) {
+  app.all("/api/mcp/key", keyRoute);
+  app.all(["/api/mcp", "/api/mcp/"], mcpHandler(ai));
 }
