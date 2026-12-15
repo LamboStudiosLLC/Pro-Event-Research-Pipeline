@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { Mode, Project } from '@/src/types';
 import { useFirebase } from './FirebaseProvider';
 import { db, logout } from '@/src/lib/firebase';
@@ -378,10 +379,15 @@ const Navigation: React.FC<NavigationProps> = ({ mode, setMode, activeProjectId,
         </div>
       </div>
 
-      <AccountSettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-      />
+      {/* Portal to <body>: this nav's backdrop-filter would otherwise trap the
+          modal's fixed overlay inside the nav bar. */}
+      {createPortal(
+        <AccountSettingsModal
+          isOpen={isSettingsOpen}
+          onClose={() => setIsSettingsOpen(false)}
+        />,
+        document.body
+      )}
       <AnimatePresence>
         {showClaudeModal && <ClaudeConnectorModal onClose={() => setShowClaudeModal(false)} />}
       </AnimatePresence>

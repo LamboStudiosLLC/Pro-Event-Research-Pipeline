@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { Bot, Check, Copy, KeyRound, X } from 'lucide-react';
 import { useFirebase } from './FirebaseProvider';
@@ -81,14 +82,16 @@ const ClaudeConnectorModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
     </div>
   );
 
-  return (
+  // Portal to <body>: the nav that opens this has a backdrop-filter, which would
+  // otherwise trap a `fixed` overlay inside the 96px-tall nav bar.
+  return createPortal(
     <motion.div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[1000] flex items-start sm:items-center justify-center overflow-y-auto bg-black/80 p-4"
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
       onClick={onClose}
     >
       <motion.div
-        className="glass rounded-2xl border border-white/10 w-full max-w-lg p-6 space-y-5 bg-[#0e0f14]"
+        className="relative my-8 rounded-2xl border border-white/10 w-full max-w-lg p-6 space-y-5 bg-[#0e0f14] shadow-2xl"
         initial={{ scale: 0.96, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.96, opacity: 0 }}
         onClick={e => e.stopPropagation()}
       >
@@ -148,7 +151,8 @@ const ClaudeConnectorModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
           </div>
         )}
       </motion.div>
-    </motion.div>
+    </motion.div>,
+    document.body
   );
 };
 
