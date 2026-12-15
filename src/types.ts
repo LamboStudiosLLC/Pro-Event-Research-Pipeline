@@ -8,6 +8,8 @@ export interface EventContact {
   manuallyAdded?: boolean;
   /** When this contact was last emailed (ISO time), set by Mark as Sent or Claude. */
   emailedAt?: string | null;
+  /** Set when someone unmarks the contact, so the note-based fallback stays hidden. */
+  emailedCleared?: boolean;
   emailVerified?: boolean;
   emailStatus?: 'valid' | 'accept_all' | 'invalid' | 'unknown';
   enrichedBy?: string[];

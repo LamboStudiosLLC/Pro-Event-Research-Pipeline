@@ -1167,7 +1167,8 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
 
   // When a contact was emailed: the stamp Mark as Sent / Claude saves on the
   // contact, or, for older leads, the "Email outreach sent to Name (email)" note.
-  const contactEmailedAt = (contact: { name?: string; email?: string; emailedAt?: string | null }): string | null => {
+  const contactEmailedAt = (contact: { name?: string; email?: string; emailedAt?: string | null; emailedCleared?: boolean }): string | null => {
+    if (contact.emailedCleared && !contact.emailedAt) return null;
     if (contact.emailedAt) {
       const d = new Date(contact.emailedAt);
       return isNaN(d.getTime()) ? contact.emailedAt : d.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
@@ -1180,6 +1181,15 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
       return (email && t.includes(email)) || (name && t.startsWith(`email outreach sent to ${name} (`));
     });
     return note ? note.createdAt : null;
+  };
+
+  // Manually mark/unmark a contact as emailed (for emails sent outside the composer).
+  // Unmarking also hides the badge that older leads infer from their notes.
+  const setContactEmailed = async (idx: number, emailed: boolean) => {
+    const updatedContacts = (event.contacts || []).map((c, i) =>
+      i === idx ? { ...c, emailedAt: emailed ? new Date().toISOString() : null, emailedCleared: !emailed } : c
+    );
+    await updateEventDetails(event.eventId, { contacts: updatedContacts });
   };
 
   // Contacts box: wide (2 columns of cards) in the action strip, narrow beside the composer.
@@ -1294,13 +1304,15 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                                         const sent = contactEmailedAt(contact);
                                         if (!sent) return null;
                                         return (
-                                          <span
-                                            className="shrink-0 inline-flex items-center gap-0.5 text-[7.5px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                                            title={`Emailed ${sent}`}
+                                          <button
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); setContactEmailed(cIdx, false); }}
+                                            className="shrink-0 inline-flex items-center gap-0.5 text-[7.5px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 cursor-pointer"
+                                            title={`Emailed ${sent}. Click to unmark.`}
                                           >
                                             <MailCheck className="h-2.5 w-2.5" />
                                             Emailed
-                                          </span>
+                                          </button>
                                         );
                                       })()}
                                     </span>
@@ -1309,6 +1321,18 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                                     )}
                                   </div>
                                 </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  {!contactEmailedAt(contact) && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => { e.stopPropagation(); setContactEmailed(cIdx, true); }}
+                                      className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-white/10 bg-white/5 hover:bg-emerald-500/15 hover:border-emerald-500/30 text-slate-400 hover:text-emerald-300 text-[7.5px] font-bold uppercase tracking-wider cursor-pointer transition-all"
+                                      title="Mark this contact as emailed (e.g. you emailed them from Gmail)"
+                                    >
+                                      <MailCheck className="h-2.5 w-2.5" />
+                                      Mark emailed
+                                    </button>
+                                  )}
                                 <div className="flex gap-1 opacity-0 group-hover/contact:opacity-100 transition-all shrink-0">
                                   <button type="button" onClick={() => startEditingContact(cIdx)} className="p-0.5 hover:bg-white/10 text-slate-500 hover:text-white rounded transition-all cursor-pointer" title="Edit contact">
                                     <Edit3 className="h-2.5 w-2.5" />
@@ -1316,6 +1340,7 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                                   <button type="button" onClick={() => handleDeleteContact(cIdx)} className="p-0.5 hover:bg-red-500/10 text-slate-500 hover:text-red-400 rounded transition-all cursor-pointer" title="Remove contact">
                                     <Trash2 className="h-2.5 w-2.5" />
                                   </button>
+                                </div>
                                 </div>
                               </div>
                               <div className="space-y-1 text-[9px] text-slate-400 font-mono mt-1.5">
@@ -2028,7 +2053,7 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                         if (sentTo.size > 0) {
                           const sentAt = new Date().toISOString();
                           const updatedContacts = (event.contacts || []).map((c) =>
-                            c.email && sentTo.has(c.email.trim().toLowerCase()) ? { ...c, emailedAt: sentAt } : c
+                            c.email && sentTo.has(c.email.trim().toLowerCase()) ? { ...c, emailedAt: sentAt, emailedCleared: false } : c
                           );
                           await updateEventDetails(event.eventId, { contacts: updatedContacts });
                         }

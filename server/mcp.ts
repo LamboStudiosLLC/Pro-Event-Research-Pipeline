@@ -600,7 +600,10 @@ export function buildMcpServer(ctx: Ctx): McpServer {
       const { ref, data } = await resolveLead(ctx, p.id, lead);
       const contacts: any[] = Array.isArray(data.contacts) ? [...data.contacts] : [];
       const patch: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-      if (emailed !== undefined) patch.emailedAt = emailed ? new Date().toISOString() : null;
+      if (emailed !== undefined) {
+        patch.emailedAt = emailed ? new Date().toISOString() : null;
+        patch.emailedCleared = !emailed;
+      }
       if (index === undefined) {
         if (remove) throw new ToolError("Pass index to remove a contact.");
         if (!patch.name) throw new ToolError("A new contact needs a name.");
@@ -657,6 +660,7 @@ export function buildMcpServer(ctx: Ctx): McpServer {
               : contacts.findIndex((c) => (c.email ?? "").toLowerCase() === key || (c.name ?? "").trim().toLowerCase() === key);
           if (i < 0 || i >= contacts.length) throw new ToolError(`No contact matches ${JSON.stringify(who)} on this lead.`);
           contacts[i].emailedAt = sentAt;
+          contacts[i].emailedCleared = false;
           marked.push(contacts[i].name ?? String(i));
         }
         fields.contacts = contacts;
