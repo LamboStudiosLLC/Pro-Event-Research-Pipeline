@@ -22,6 +22,7 @@ interface TrafficData {
   bySourceMedium: (Totals & { sourceMedium: string })[];
   byCampaign: (Totals & { campaign: string })[];
   byRep: (Totals & { rep: string })[];
+  byLead?: (Totals & { lead: string })[];
 }
 
 const RANGES = [4, 12, 26];
@@ -236,7 +237,12 @@ const WebsiteTrafficMode: React.FC<{ active: boolean }> = ({ active }) => {
             )}
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
+            <BreakdownTable
+              title="By lead (outreach)"
+              rows={(data.byLead ?? []).map(r => ({ ...r, name: r.lead }))}
+              empty="No per-lead visits yet. Use the tracking links in a lead's dropdown on the Pipeline page."
+            />
             <BreakdownTable
               title="By rep (outreach)"
               rows={data.byRep.map(r => ({ ...r, name: r.rep }))}

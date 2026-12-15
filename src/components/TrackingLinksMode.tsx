@@ -2,58 +2,10 @@ import React, { useMemo, useState } from 'react';
 import { Link2, Copy, Check } from 'lucide-react';
 import { useFirebase } from './FirebaseProvider';
 import { cn } from '@/src/lib/utils';
+import { TRACKING_SITES as SITES, repTag, trackingUrl } from '@/src/lib/trackingLinks';
 
-// Premade outreach links. The utm tags must match what the Website Traffic tab
-// reads: utm_campaign=sales-outreach marks outreach, utm_content is the rep.
-const OUTREACH_CAMPAIGN = 'sales-outreach';
-
-const SITES = [
-  {
-    name: 'Druid Productions',
-    pages: [
-      { label: 'Homepage', url: 'https://druid-productions.com/' },
-      { label: 'Portfolio', url: 'https://druid-productions.com/portfolio' },
-      { label: 'Services', url: 'https://druid-productions.com/services' },
-      { label: 'Trade shows', url: 'https://druid-productions.com/trade-shows' },
-      { label: 'Corporate events', url: 'https://druid-productions.com/corporate-events' },
-      { label: 'Cities', url: 'https://druid-productions.com/cities' },
-      { label: 'About', url: 'https://druid-productions.com/about' },
-      { label: 'Contact', url: 'https://druid-productions.com/contact' },
-    ],
-  },
-  {
-    name: 'ClipTrade',
-    pages: [
-      { label: 'Homepage', url: 'https://www.cliptrade.io/landing' },
-      { label: 'About', url: 'https://www.cliptrade.io/about' },
-      { label: 'About (organizers)', url: 'https://www.cliptrade.io/about/organizers' },
-      { label: 'About (exhibitors)', url: 'https://www.cliptrade.io/about/exhibitors' },
-      { label: 'Pricing (show organizers)', url: 'https://www.cliptrade.io/pricing' },
-      { label: 'Pricing (exhibitors)', url: 'https://www.cliptrade.io/pricing-exhibitors' },
-      { label: 'Pitch deck', url: 'https://www.cliptrade.io/pitchdeck' },
-    ],
-  },
-];
-
-/** "Ben Merlotti" → "benmerlotti". Falls back to username, then the email's local part. */
-export function repTag(profile: { displayName?: string; username?: string; email?: string } | null): string {
-  const raw = profile?.displayName || profile?.username || profile?.email?.split('@')[0] || '';
-  const base = raw.includes('@') ? raw.split('@')[0] : raw;
-  return base
-    .normalize('NFKD')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '');
-}
-
-function trackingUrl(pageUrl: string, rep: string) {
-  const url = new URL(pageUrl);
-  url.searchParams.set('utm_source', 'email');
-  url.searchParams.set('utm_medium', 'email');
-  url.searchParams.set('utm_campaign', OUTREACH_CAMPAIGN);
-  url.searchParams.set('utm_content', rep);
-  return url.toString();
-}
-
+// Premade outreach links. The URL tagging lives in src/lib/trackingLinks.ts so
+// the Pipeline lead dropdown and the server build the same links.
 const SiteCard: React.FC<{ site: (typeof SITES)[number]; rep: string }> = ({ site, rep }) => {
   const [pageIdx, setPageIdx] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -116,7 +68,7 @@ const TrackingLinksMode: React.FC = () => {
           <Link2 className="h-5 w-5 text-primary" />Tracking Links
         </h2>
         <p className="text-sm text-slate-400 mt-0.5">
-          Use these links in your outreach emails so visits and leads are credited to you on the Website Traffic report.
+          Use these links in your outreach emails so visits and leads are credited to you on the Website Traffic report. For links that also track a single lead, open the lead on the Pipeline page.
         </p>
       </div>
 

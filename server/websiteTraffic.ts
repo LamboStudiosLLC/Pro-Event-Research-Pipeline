@@ -23,7 +23,7 @@ import { verifyFirebaseIdToken } from "./verifyIdToken.js";
 //                          "sales-outreach").
 
 const SCOPE = "https://www.googleapis.com/auth/analytics.readonly";
-const DIMENSIONS = ["isoYearIsoWeek", "sessionSourceMedium", "sessionCampaignName", "sessionManualAdContent"];
+const DIMENSIONS = ["isoYearIsoWeek", "sessionSourceMedium", "sessionCampaignName", "sessionManualAdContent", "sessionManualTerm"];
 const LEAD_EVENT = "generate_lead";
 // Weekly numbers barely move within an hour, and every GA4 report spends
 // property quota tokens, so keep results for an hour. If GA4 then fails (for
@@ -32,7 +32,7 @@ const CACHE_MS = 60 * 60 * 1000;
 // Admin role lookups cost a Firestore read each; cache them per user.
 const ADMIN_CACHE_MS = 10 * 60 * 1000;
 
-type Row = { week: string; sourceMedium: string; campaign: string; rep: string; sessions: number; engaged: number; leads: number };
+type Row = { week: string; sourceMedium: string; campaign: string; rep: string; lead: string; sessions: number; engaged: number; leads: number };
 
 const SITES = {
   druid: { label: "druid-productions.com", envVar: "GA4_PROPERTY_ID" },
@@ -207,8 +207,8 @@ async function fetchRows(propertyId: string, weeks: number): Promise<{ rows: Row
     const key = dims.join("\u0000");
     let row = byKey.get(key);
     if (!row) {
-      const [week, sourceMedium, campaign, rep] = dims;
-      row = { week, sourceMedium, campaign, rep, sessions: 0, engaged: 0, leads: 0 };
+      const [week, sourceMedium, campaign, rep, lead] = dims;
+      row = { week, sourceMedium, campaign, rep, lead: lead ?? "", sessions: 0, engaged: 0, leads: 0 };
       byKey.set(key, row);
     }
     return row;
@@ -226,6 +226,8 @@ async function fetchRows(propertyId: string, weeks: number): Promise<{ rows: Row
 }
 
 type Totals = { sessions: number; engaged: number; leads: number };
+const isSet = (v: string) => Boolean(v) && v !== "(not set)" && v !== "(not provided)";
+
 function group<K extends string>(rows: Row[], keyOf: (r: Row) => string | null, label: K) {
   const map = new Map<string, Totals>();
   for (const r of rows) {
@@ -299,6 +301,8 @@ export function registerWebsiteTrafficRoutes(app: Express) {
             byCampaign: group(rows, (r) => r.campaign, "campaign"),
             // utm_content on outreach links carries the rep's name.
             byRep: group(rows, (r) => (isOutreach(r) ? r.rep : null), "rep"),
+            // utm_term on per-lead links (Pipeline dropdown) carries the lead's tag.
+            byLead: group(rows, (r) => (isOutreach(r) && isSet(r.lead) ? r.lead : null), "lead"),
           };
           return body;
         })().finally(() => inFlight.delete(cacheKey));

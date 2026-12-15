@@ -37,6 +37,8 @@ import { motion } from "motion/react";
 import { useFirebase } from "./FirebaseProvider";
 import { useTemplates, EmailTemplate } from "@/src/lib/useTemplates";
 import { isEventShowDatePassed } from "@/src/lib/leadMatching";
+import { repTag } from "@/src/lib/trackingLinks";
+import LeadTrackingLinks from "./LeadTrackingLinks";
 
 const formatDate = (raw: string): string => {
   if (!raw) return '';
@@ -1836,6 +1838,7 @@ const PipelineCard: React.FC<PipelineCardProps> = ({
                           {event.description || "No description yet. Click the edit button to add one."}
                         </div>
                       </div>
+                      <LeadTrackingLinks leadName={event.eventName} rep={repTag(profile)} />
                     </div>
                   )}
                 </div>
